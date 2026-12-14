@@ -28,3 +28,5 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+Keep WinGo analytics pure in `src/lib/wingo.ts`; isolate upstream feed retrieval in server-only modules so calculations stay testable and feed access stays behind the server boundary.
