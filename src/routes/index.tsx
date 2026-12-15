@@ -8,7 +8,7 @@ import { getWingoFeed } from "@/lib/wingo.functions";
 import {
   makePick,
   mergeDraws,
-  replaySignals,
+  resultValue,
   type SignalMode,
   type SignalRecord,
 } from "@/lib/signals";
@@ -80,29 +80,46 @@ function useStoredDraws(gameCode: WingoGameCode, fresh: WingoDraw[]) {
   return draws;
 }
 
-function useLiveIssues(gameCode: WingoGameCode, mode: SignalMode, currentIssue: string | null) {
-  const key = `nxw:live:${gameCode}:${mode}`;
-  const [issues, setIssues] = useState<Set<string>>(new Set());
+type LockedSignal = { issueNumber: string; pick: string; strength: number; seenAt: number };
+
+/**
+ * Remembers the signal shown for each round while the page is open. Nothing is saved,
+ * so history starts fresh every time the user opens the website.
+ */
+function useSessionSignals(
+  gameCode: WingoGameCode,
+  mode: SignalMode,
+  currentIssue: string | null,
+  pick: { value: string; strength: number } | null,
+) {
+  const [locked, setLocked] = useState<Record<string, LockedSignal>>({});
+  const prefix = `${gameCode}:${mode}:`;
 
   useEffect(() => {
-    let saved: string[] = [];
-    try {
-      saved = JSON.parse(localStorage.getItem(key) ?? "[]") as string[];
-    } catch {
-      saved = [];
-    }
-    const next = new Set(saved);
-    if (currentIssue) next.add(currentIssue);
-    const list = [...next].slice(-600);
-    try {
-      localStorage.setItem(key, JSON.stringify(list));
-    } catch {
-      /* ignore */
-    }
-    setIssues(new Set(list));
-  }, [key, currentIssue]);
+    if (!currentIssue || !pick) return;
+    const key = prefix + currentIssue;
+    setLocked((prev) =>
+      prev[key]
+        ? prev
+        : {
+            ...prev,
+            [key]: {
+              issueNumber: currentIssue,
+              pick: pick.value,
+              strength: pick.strength,
+              seenAt: Date.now(),
+            },
+          },
+    );
+  }, [prefix, currentIssue, pick]);
 
-  return issues;
+  return useMemo(
+    () =>
+      Object.entries(locked)
+        .filter(([key]) => key.startsWith(prefix))
+        .map(([, value]) => value),
+    [locked, prefix],
+  );
 }
 
 function Dashboard() {
@@ -111,7 +128,6 @@ function Dashboard() {
   const navigate = Route.useNavigate();
   const { data, isFetching, refetch } = useSuspenseQuery(feedQueryOptions(period.code));
   const draws = useStoredDraws(period.code, data.draws);
-  const liveIssues = useLiveIssues(period.code, mode, data.currentIssue);
   const [now, setNow] = useState<number | null>(null);
 
   useEffect(() => {
@@ -126,7 +142,27 @@ function Dashboard() {
       : Math.max(0, Math.ceil((data.closesAt - now) / 1000));
 
   const pick = useMemo(() => makePick(draws, mode), [draws, mode]);
-  const records = useMemo(() => replaySignals(draws, mode), [draws, mode]);
+  const shown = useSessionSignals(period.code, mode, data.currentIssue, pick);
+  const records = useMemo<SignalRecord[]>(() => {
+    const byIssue = new Map(draws.map((draw) => [draw.issueNumber, draw]));
+    return shown
+      .flatMap((signal) => {
+        const draw = byIssue.get(signal.issueNumber);
+        if (!draw) return [];
+        const actual = resultValue(draw, mode);
+        return [
+          {
+            issueNumber: signal.issueNumber,
+            pick: signal.pick,
+            strength: signal.strength,
+            resultNumber: draw.number,
+            resultValue: actual,
+            won: signal.pick === actual,
+          },
+        ];
+      })
+      .sort((a, b) => (BigInt(b.issueNumber) > BigInt(a.issueNumber) ? 1 : -1));
+  }, [shown, draws, mode]);
   const recent = records.slice(0, HISTORY_ROWS);
   const wins = recent.filter((record) => record.won).length;
   const losses = recent.length - wins;
@@ -243,7 +279,7 @@ function Dashboard() {
           <article className="nx-card nx-stats">
             <div className="nx-card-head">
               <span><Trophy size={15} /> Performance</span>
-              <span className="nx-muted">Last {recent.length} signals</span>
+              <span className="nx-muted">{recent.length === 0 ? "This visit" : `Last ${recent.length} this visit`}</span>
             </div>
             <div className="nx-rate">
               <div className="nx-rate-bar">
@@ -290,15 +326,11 @@ function Dashboard() {
               </thead>
               <tbody>
                 {recent.map((record) => (
-                  <HistoryRow
-                    key={record.issueNumber}
-                    record={record}
-                    live={liveIssues.has(record.issueNumber)}
-                  />
+                  <HistoryRow key={record.issueNumber} record={record} />
                 ))}
                 {records.length === 0 && (
                   <tr>
-                    <td colSpan={5} className="nx-empty">History builds up as rounds finish.</td>
+                    <td colSpan={5} className="nx-empty">History starts now. Your first result shows when this round ends.</td>
                   </tr>
                 )}
               </tbody>
@@ -308,7 +340,7 @@ function Dashboard() {
 
         <footer className="nx-footer">
           <Zap size={14} /> Signals follow recent trends; WinGo results are random, so no signal
-          is guaranteed. Win rate and history use the real published results.
+          is guaranteed. History and win rate count only the signals shown since you opened this page, checked against the real results.
         </footer>
       </div>
     </main>
@@ -374,12 +406,11 @@ function Ball({ draw }: { draw: WingoDraw }) {
   );
 }
 
-function HistoryRow({ record, live }: { record: SignalRecord; live: boolean }) {
+function HistoryRow({ record }: { record: SignalRecord }) {
   return (
     <tr className="nx-row">
       <td className="nx-mono">
         {record.issueNumber.slice(-6)}
-        {live && <span className="nx-live-tag">LIVE</span>}
       </td>
       <td><span className={`nx-chip ${pickClass(record.pick)}`}>{record.pick}</span></td>
       <td className="nx-mono">{record.strength}%</td>
