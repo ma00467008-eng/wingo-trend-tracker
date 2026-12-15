@@ -1,6 +1,6 @@
 import { queryOptions, useQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
-import { Crown, Flame, History, Info, KeyRound, Loader2, LogOut, RefreshCw, ShieldCheck, Target, Trophy, Zap } from "lucide-react";
+import { Crown, ExternalLink, Flame, History, Info, KeyRound, Loader2, LogOut, RefreshCw, ShieldCheck, Target, Trophy, UserPlus, Wallet, X, Zap } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { z } from "zod";
 
@@ -121,20 +121,31 @@ function useSessionSignals(
 }
 
 const UID_KEY = "nxw:uid";
+const WINZO_REGISTER_URL = "https://winzovip11.lovable.app/#/register?invitationCode=10772401526";
+const WINZO_HOME_URL = "https://winzovip11.lovable.app/";
 type AccessStatus = Awaited<ReturnType<typeof verifyAccess>>["status"];
 
-function accessMessage(status: AccessStatus | "invalid" | null, fallback?: string) {
-  if (status === "not_found") return "No WinGo account has this UID. Check it and try again.";
-  if (status === "no_deposit") return "Deposit at least Rs 300 on WinGo today to unlock the hack.";
-  if (status === "invalid") return "Enter the number-only UID from your WinGo account.";
-  if (status === "error") return fallback ?? "Couldn't check your account right now. Try again.";
+type GateNotice =
+  | { kind: "inline"; text: string }
+  | { kind: "popup"; reason: "not_found" | "no_deposit"; uid?: string | undefined };
+
+function accessNotice(status: AccessStatus | "invalid" | null, uid?: string): GateNotice | null {
+  if (status === "not_found") return { kind: "popup", reason: "not_found", uid };
+  if (status === "no_deposit") return { kind: "popup", reason: "no_deposit", uid };
+  if (status === "invalid")
+    return { kind: "inline", text: "Please enter your WinZo VIP UID using numbers only (for example 4829105)." };
+  if (status === "error")
+    return {
+      kind: "inline",
+      text: "We couldn't reach WinZo VIP to check your account. Please check your internet and tap Unlock again.",
+    };
   return null;
 }
 
 function AccessGate() {
   const [uid, setUid] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<GateNotice | null>(null);
 
   useEffect(() => {
     setUid(localStorage.getItem(UID_KEY));
@@ -157,25 +168,105 @@ function AccessGate() {
   return (
     <Dashboard
       uid={uid}
-      onLocked={(message) => {
+      onLocked={(next) => {
         localStorage.removeItem(UID_KEY);
-        setNotice(message);
+        setNotice(next);
         setUid(null);
       }}
     />
   );
 }
 
-function AccessScreen({ notice, onGranted }: { notice: string | null; onGranted: (uid: string) => void }) {
-  const [value, setValue] = useState("");
+function AccessPopup({
+  reason,
+  uid,
+  onClose,
+}: {
+  reason: "not_found" | "no_deposit";
+  uid?: string | undefined;
+  onClose: () => void;
+}) {
+  const notFound = reason === "not_found";
+  return (
+    <div className="nx-pop-backdrop" role="dialog" aria-modal="true" aria-labelledby="nx-pop-title">
+      <div className="nx-pop">
+        <button type="button" className="nx-pop-close" onClick={onClose} aria-label="Close">
+          <X size={18} />
+        </button>
+        <div className={`nx-pop-icon ${notFound ? "is-warn" : "is-gold"}`}>
+          {notFound ? <UserPlus size={28} /> : <Wallet size={28} />}
+        </div>
+        <h2 id="nx-pop-title" className="nx-pop-title">
+          {notFound ? "Account not found" : "Today's deposit needed"}
+        </h2>
+        <p className="nx-pop-text">
+          {notFound ? (
+            <>
+              We couldn't find a WinZo VIP account{uid ? <> with UID <strong>{uid}</strong></> : null}.
+              New here? Create your free account in a minute and come back to unlock the hack.
+            </>
+          ) : (
+            <>
+              Your account{uid ? <> <strong>{uid}</strong></> : null} is ready, but it hasn't deposited
+              <strong> Rs 300</strong> on WinZo VIP today yet. Approved deposits only count once
+              confirmed.
+            </>
+          )}
+        </p>
+        <ol className="nx-pop-steps">
+          {notFound && (
+            <li>
+              <span>1</span> <div>Create your WinZo VIP account using the button below.</div>
+          </li>
+          )}
+          <li>
+            <span>{notFound ? 2 : 1}</span> <div>Deposit at least <strong>Rs 300</strong> today and wait
+            for it to be approved.</div>
+          </li>
+          <li>
+            <span>{notFound ? 3 : 2}</span> <div>Open your WinZo VIP profile and copy your <strong>UID</strong>.</div>
+          </li>
+          <li>
+            <span>{notFound ? 4 : 3}</span> <div>Come back here, paste your UID and tap <strong>Unlock hack</strong>.</div>
+          </li>
+        </ol>
+        <a
+          className="nx-gate-btn nx-pop-cta"
+          href={notFound ? WINZO_REGISTER_URL : WINZO_HOME_URL}
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          {notFound ? <UserPlus size={16} /> : <Wallet size={16} />}
+          {notFound ? "Create WinZo VIP account" : "Deposit on WinZo VIP"}
+          <ExternalLink size={14} />
+        </a>
+        <button type="button" className="nx-pop-secondary" onClick={onClose}>
+          {notFound ? "I have an account — try another UID" : "I've deposited — check again"}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function AccessScreen({ notice, onGranted }: { notice: GateNotice | null; onGranted: (uid: string) => void }) {
+  const [value, setValue] = useState(notice?.kind === "popup" ? (notice.uid ?? "") : "");
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(notice);
+  const [error, setError] = useState<string | null>(notice?.kind === "inline" ? notice.text : null);
+  const [popup, setPopup] = useState<Extract<GateNotice, { kind: "popup" }> | null>(
+    notice?.kind === "popup" ? notice : null,
+  );
+
+  function show(next: GateNotice | null) {
+    if (!next) return;
+    if (next.kind === "popup") setPopup(next);
+    else setError(next.text);
+  }
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     const uid = value.trim();
     if (!/^[0-9]{3,20}$/.test(uid)) {
-      setError(accessMessage("invalid"));
+      show(accessNotice("invalid"));
       return;
     }
     setBusy(true);
@@ -183,9 +274,9 @@ function AccessScreen({ notice, onGranted }: { notice: string | null; onGranted:
     try {
       const result = await verifyAccess({ data: { uid } });
       if (result.status === "granted") onGranted(uid);
-      else setError(accessMessage(result.status, "message" in result ? result.message : undefined));
+      else show(accessNotice(result.status, uid));
     } catch {
-      setError(accessMessage("error"));
+      show(accessNotice("error"));
     } finally {
       setBusy(false);
     }
@@ -199,13 +290,13 @@ function AccessScreen({ notice, onGranted }: { notice: string | null; onGranted:
           <h1 className="nx-title">
             Nobita <span>X</span> WinGo Hack
           </h1>
-          <p className="nx-lead">Enter your WinGo UID to unlock today's signals.</p>
+          <p className="nx-lead">Enter your WinZo VIP UID to unlock today's signals.</p>
           <div className="nx-gate-rule">
-            <ShieldCheck size={16} /> Needs a deposit of at least <strong>Rs 300 today</strong> on
-            your WinGo account.
+            <ShieldCheck size={16} />
+            <span>Needs an approved deposit of at least <strong>Rs 300 today</strong> on your WinZo VIP account.</span>
           </div>
-          <label className="nx-gate-label" htmlFor="uid">WinGo UID</label>
-          <div className="nx-gate-input">
+          <label className="nx-gate-label" htmlFor="uid">WinZo VIP UID</label>
+          <div className={`nx-gate-input${error ? " has-error" : ""}`}>
             <KeyRound size={16} />
             <input
               id="uid"
@@ -213,38 +304,48 @@ function AccessScreen({ notice, onGranted }: { notice: string | null; onGranted:
               autoComplete="off"
               placeholder="e.g. 4829105"
               value={value}
-              onChange={(event) => setValue(event.target.value.replace(/[^0-9]/g, ""))}
+              onChange={(event) => {
+                setValue(event.target.value.replace(/[^0-9]/g, ""));
+                if (error) setError(null);
+              }}
               maxLength={20}
             />
           </div>
           {error && (
             <div className="nx-notice" role="alert">
-              <Info size={15} /> {error}
+              <Info size={15} /> <span>{error}</span>
             </div>
           )}
           <button type="submit" className="nx-gate-btn" disabled={busy || value.length === 0}>
             {busy ? <Loader2 size={16} className="animate-spin" /> : <Zap size={16} />}
-            {busy ? "Checking…" : "Unlock hack"}
+            {busy ? "Checking your account…" : "Unlock hack"}
           </button>
+          <div className="nx-gate-register">
+            <span>Don't have a WinZo VIP account yet?</span>
+            <a href={WINZO_REGISTER_URL} target="_blank" rel="noopener noreferrer">
+              <UserPlus size={14} /> Create account <ExternalLink size={12} />
+            </a>
+          </div>
           <p className="nx-gate-foot">
             Access resets every day at midnight (Pakistan time). Signals follow recent trends and
             are never guaranteed.
           </p>
         </form>
       </div>
+      {popup && <AccessPopup reason={popup.reason} uid={popup.uid} onClose={() => setPopup(null)} />}
     </main>
   );
 }
 
-function Dashboard({ uid, onLocked }: { uid: string; onLocked: (message: string | null) => void }) {
+function Dashboard({ uid, onLocked }: { uid: string; onLocked: (notice: GateNotice | null) => void }) {
   const { period: rawPeriod, mode } = Route.useSearch();
   const period = getWingoPeriod(rawPeriod);
   const query = useQuery(feedQueryOptions(period.code, uid));
   const result = query.data;
 
   useEffect(() => {
-    if (result?.denied) onLocked(accessMessage(result.access.status, "message" in result.access ? result.access.message : undefined));
-  }, [result, onLocked]);
+    if (result?.denied) onLocked(accessNotice(result.access.status, uid));
+  }, [result, onLocked, uid]);
 
   if (!result || result.denied) {
     return (
@@ -253,13 +354,13 @@ function Dashboard({ uid, onLocked }: { uid: string; onLocked: (message: string 
           <div className="nx-card nx-gate">
             {query.isError ? (
               <>
-                <div className="nx-notice"><Info size={15} /> Couldn't load signals. Try again.</div>
+                <div className="nx-notice"><Info size={15} /> Couldn't load today's signals. Check your internet and tap Retry.</div>
                 <button type="button" className="nx-gate-btn" onClick={() => void query.refetch()}>
                   <RefreshCw size={16} /> Retry
                 </button>
               </>
             ) : (
-              <p className="nx-lead"><Loader2 size={16} className="animate-spin" /> Checking access…</p>
+              <p className="nx-lead"><Loader2 size={16} className="animate-spin" /> Checking your WinZo VIP access…</p>
             )}
           </div>
         </div>
