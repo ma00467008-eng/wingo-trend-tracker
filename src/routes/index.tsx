@@ -1,48 +1,53 @@
 import { queryOptions, useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
-import { Activity, Clock3, Info, Radio, RefreshCw, Waves } from "lucide-react";
-import { useEffect, useState } from "react";
+import { Crown, Flame, History, Info, RefreshCw, Target, Trophy, Zap } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
 import { z } from "zod";
 
 import { getWingoFeed } from "@/lib/wingo.functions";
 import {
-  analyzeWingoHistory,
+  makePick,
+  mergeDraws,
+  replaySignals,
+  type SignalMode,
+  type SignalRecord,
+} from "@/lib/signals";
+import {
   getWingoColor,
   getWingoPeriod,
-  type TrendSignal,
+  WINGO_PERIODS,
   type WingoDraw,
   type WingoGameCode,
-  type WingoPeriod,
 } from "@/lib/wingo";
 
 const feedQueryOptions = (gameCode: WingoGameCode) =>
   queryOptions({
     queryKey: ["wingo-feed", gameCode],
     queryFn: () => getWingoFeed({ data: { gameCode } }),
-    staleTime: 8_000,
-    refetchInterval: 12_000,
+    staleTime: 4_000,
+    refetchInterval: 5_000,
     refetchIntervalInBackground: false,
     retry: 1,
   });
 
 export const Route = createFileRoute("/")({
-  validateSearch: z.object({ period: z.string().default("30s").catch("30s") }),
+  validateSearch: z.object({
+    period: z.string().default("30s").catch("30s"),
+    mode: z.enum(["color", "size"]).default("color").catch("color"),
+  }),
   loaderDeps: ({ search }) => ({ period: getWingoPeriod(search.period) }),
   loader: ({ context, deps }) =>
     context.queryClient.ensureQueryData(feedQueryOptions(deps.period.code)),
   head: () => ({
     meta: [
-      { title: "Wingo Trend Desk — Live history & rolling signals" },
+      { title: "Nobita X WinGo Hack — Live signals & results" },
       {
         name: "description",
-        content:
-          "Review live WinGo results and history-based trend estimates across 30-second, 1-minute, 3-minute, and 5-minute draws.",
+        content: "Live WinGo color and Big/Small signals with real results and win history.",
       },
-      { property: "og:title", content: "Wingo Trend Desk" },
-      {
-        property: "og:description",
-        content: "Rolling WinGo trend estimates built from published draw history.",
-      },
+      { property: "og:title", content: "Nobita X WinGo Hack" },
+      { property: "og:description", content: "Live WinGo signals with real results and win rate." },
+      { property: "og:image", content: "/nobita-logo.jpg" },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
@@ -50,21 +55,64 @@ export const Route = createFileRoute("/")({
   component: Dashboard,
 });
 
+const HISTORY_ROWS = 50;
+
+function useStoredDraws(gameCode: WingoGameCode, fresh: WingoDraw[]) {
+  const key = `nxw:draws:${gameCode}`;
+  const [draws, setDraws] = useState<WingoDraw[]>(fresh);
+
+  useEffect(() => {
+    let saved: WingoDraw[] = [];
+    try {
+      saved = JSON.parse(localStorage.getItem(key) ?? "[]") as WingoDraw[];
+    } catch {
+      saved = [];
+    }
+    const merged = mergeDraws(saved, fresh);
+    setDraws(merged);
+    try {
+      localStorage.setItem(key, JSON.stringify(merged));
+    } catch {
+      /* storage full or blocked */
+    }
+  }, [key, fresh]);
+
+  return draws;
+}
+
+function useLiveIssues(gameCode: WingoGameCode, mode: SignalMode, currentIssue: string | null) {
+  const key = `nxw:live:${gameCode}:${mode}`;
+  const [issues, setIssues] = useState<Set<string>>(new Set());
+
+  useEffect(() => {
+    let saved: string[] = [];
+    try {
+      saved = JSON.parse(localStorage.getItem(key) ?? "[]") as string[];
+    } catch {
+      saved = [];
+    }
+    const next = new Set(saved);
+    if (currentIssue) next.add(currentIssue);
+    const list = [...next].slice(-600);
+    try {
+      localStorage.setItem(key, JSON.stringify(list));
+    } catch {
+      /* ignore */
+    }
+    setIssues(new Set(list));
+  }, [key, currentIssue]);
+
+  return issues;
+}
+
 function Dashboard() {
-  const { period: rawPeriod } = Route.useSearch();
+  const { period: rawPeriod, mode } = Route.useSearch();
   const period = getWingoPeriod(rawPeriod);
   const navigate = Route.useNavigate();
-  const { data, dataUpdatedAt, isFetching, refetch } = useSuspenseQuery(
-    feedQueryOptions(period.code),
-  );
+  const { data, isFetching, refetch } = useSuspenseQuery(feedQueryOptions(period.code));
+  const draws = useStoredDraws(period.code, data.draws);
+  const liveIssues = useLiveIssues(period.code, mode, data.currentIssue);
   const [now, setNow] = useState<number | null>(null);
-  const analysis = analyzeWingoHistory(data.draws);
-  const remaining =
-    now === null || data.closesAt === null
-      ? null
-      : Math.max(0, Math.ceil((data.closesAt - now) / 1000));
-  const newestDraw = data.draws[0];
-  const updateTime = new Date(dataUpdatedAt).toISOString().slice(11, 19);
 
   useEffect(() => {
     setNow(Date.now());
@@ -72,315 +120,280 @@ function Dashboard() {
     return () => window.clearInterval(timer);
   }, []);
 
-  const selectPeriod = (nextPeriod: WingoPeriod) => {
-    navigate({ search: (previous) => ({ ...previous, period: nextPeriod.key }) });
-  };
+  const remaining =
+    now === null || data.closesAt === null
+      ? null
+      : Math.max(0, Math.ceil((data.closesAt - now) / 1000));
+
+  const pick = useMemo(() => makePick(draws, mode), [draws, mode]);
+  const records = useMemo(() => replaySignals(draws, mode), [draws, mode]);
+  const wins = records.filter((record) => record.won).length;
+  const winRate = records.length === 0 ? 0 : Math.round((wins / records.length) * 100);
+  const streak = currentStreak(records);
 
   return (
-    <main className="dashboard-shell">
-      <div className="dashboard-wrap">
-        <header className="topbar">
-          <div className="topbar-brand">
-            <Activity className="brand-spark" aria-hidden="true" size={19} strokeWidth={2.2} />
-            <span className="brand-name">WINGO</span>
-            <span className="brand-edition">Trend desk</span>
+    <main className="nx-shell">
+      <div className="nx-wrap">
+        <header className="nx-topbar">
+          <div className="nx-brand">
+            <img src="/nobita-avatar.jpg" alt="Nobita logo" className="nx-avatar" />
+            <div>
+              <span className="nx-brand-name">
+                NOBITA <span className="nx-x">X</span> WINGO
+              </span>
+              <span className="nx-brand-sub">HACK</span>
+            </div>
           </div>
-          <div className="topbar-actions">
-            <span className="topbar-caption">PUBLIC DRAW HISTORY · READ ONLY</span>
-            <span className="live-indicator">
-              <span className="live-dot" />
-              {data.ok ? "LIVE FEED" : "FEED ISSUE"}
-            </span>
-          </div>
+          <span className={`nx-live${data.ok ? "" : " is-off"}`}>
+            <span className="nx-live-dot" />
+            {data.ok ? "LIVE" : "OFFLINE"}
+          </span>
         </header>
 
-        <section className="intro-row" aria-labelledby="page-title">
-          <div>
-            <span className="eyebrow">Draw intelligence / {period.label}</span>
-            <h1 className="page-title" id="page-title">
-              History into signal.
+        <section className="nx-hero">
+          <img src="/nobita-logo.jpg" alt="Head Nobita — Trade like a king" className="nx-hero-img" />
+          <div className="nx-hero-copy">
+            <span className="nx-eyebrow"><Crown size={14} /> Trade like a king</span>
+            <h1 className="nx-title">
+              Nobita <span>X</span> WinGo Hack
             </h1>
-            <p className="intro-copy">
-              A rolling read on recent WinGo results. Every signal below is derived from published
-              draw history, then refreshed as new results arrive.
+            <p className="nx-lead">
+              Live signals for every round, checked against the real results as they land.
             </p>
-          </div>
-          <div className="intro-meta">
-            <span>Source: public WinGo draw feed</span>
-            <a className="source-link" href="https://draw.ar-lottery01.com/" target="_blank" rel="noreferrer">
-              View source ↗
-            </a>
+            <div className="nx-hero-stats">
+              <div><strong>{winRate}%</strong><span>Win rate</span></div>
+              <div><strong>{wins}</strong><span>Wins</span></div>
+              <div><strong>{records.length - wins}</strong><span>Losses</span></div>
+            </div>
           </div>
         </section>
 
-        <section className="period-bar" aria-label="Draw period selection">
-          <span className="period-label">Select draw interval</span>
-          <div className="period-tabs" role="tablist" aria-label="WinGo draw intervals">
-            {[
-              { ...period, key: "30s", label: "30 SEC", code: "WinGo_30S", seconds: 30 },
-              { key: "1m", label: "1 MIN", code: "WinGo_1M", seconds: 60 },
-              { key: "3m", label: "3 MIN", code: "WinGo_3M", seconds: 180 },
-              { key: "5m", label: "5 MIN", code: "WinGo_5M", seconds: 300 },
-            ].map((item) => {
-              const selected = item.key === period.key;
-              const target = getWingoPeriod(item.key);
-              return (
-                <button
-                  key={item.key}
-                  type="button"
-                  role="tab"
-                  aria-selected={selected}
-                  className="period-tab"
-                  onClick={() => selectPeriod(target)}
-                >
-                  {item.label}
-                </button>
-              );
-            })}
-          </div>
-        </section>
-
-        <section className="overview-grid" aria-label="Current draw status">
-          <div className="panel round-panel">
-            <div className="section-heading">
-              <div className="section-title-wrap">
-                <Clock3 className="section-icon" size={16} aria-hidden="true" />
-                <h2 className="section-title">Current round</h2>
-              </div>
-              <span className="micro-label">{period.label} interval</span>
-            </div>
-            <div className="round-line">
-              <div>
-                <span className="round-kicker">Round in progress</span>
-                <strong className="round-issue">{data.currentIssue ?? "Awaiting live round"}</strong>
-              </div>
-              <div className="countdown-box" aria-live="off">
-                <strong className="countdown">{remaining === null ? "—:—" : formatCountdown(remaining)}</strong>
-                <span className="countdown-caption">time remaining</span>
-              </div>
-            </div>
-            <hr className="round-divider" />
-            <div className="round-foot">
-              <span>Most recent result</span>
-              {newestDraw ? (
-                <strong>
-                  #{newestDraw.issueNumber} · {newestDraw.number} {getWingoColor(newestDraw)}
-                </strong>
-              ) : (
-                <strong>Not available</strong>
-              )}
-            </div>
-          </div>
-
-          <div className="panel update-panel">
-            <div className={`feed-status${data.ok ? "" : " is-error"}`}>
-              <Radio size={15} aria-hidden="true" />
-              {data.ok ? "Connected to public results" : "Waiting for the feed"}
-            </div>
-            <div className="update-main">
-              <span className="micro-label">Last successful check · UTC</span>
-              <strong className="update-time">{updateTime}</strong>
-            </div>
+        <nav className="nx-tabs" aria-label="Round length">
+          {WINGO_PERIODS.map((item) => (
             <button
+              key={item.key}
               type="button"
-              className="refresh-button"
-              onClick={() => void refetch()}
-              disabled={isFetching}
-              aria-label="Refresh current period"
+              className={`nx-tab${item.key === period.key ? " is-active" : ""}`}
+              onClick={() => navigate({ search: (prev) => ({ ...prev, period: item.key }) })}
             >
-              <RefreshCw size={14} className={isFetching ? "animate-spin" : undefined} aria-hidden="true" />
-              {isFetching ? "Refreshing" : "Refresh now"}
+              WinGo {item.label}
             </button>
-          </div>
-        </section>
+          ))}
+        </nav>
+
+        <div className="nx-mode" role="tablist" aria-label="Signal type">
+          {(
+            [
+              { key: "color", label: "Color signals" },
+              { key: "size", label: "Big / Small" },
+            ] as const
+          ).map((item) => (
+            <button
+              key={item.key}
+              type="button"
+              role="tab"
+              aria-selected={mode === item.key}
+              className={`nx-mode-btn${mode === item.key ? " is-active" : ""}`}
+              onClick={() => navigate({ search: (prev) => ({ ...prev, mode: item.key }) })}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
 
         {!data.ok && data.message && (
-          <div className="notice" role="status">
-            <Info size={15} aria-hidden="true" />
-            <span>{data.message}</span>
+          <div className="nx-notice" role="status">
+            <Info size={15} /> {data.message}
           </div>
         )}
 
-        <section className="signals-section" aria-labelledby="signals-heading">
-          <div className="section-heading section-heading-main">
-            <div>
-              <div className="section-title-wrap">
-                <Waves className="section-icon" size={17} aria-hidden="true" />
-                <h2 className="section-title" id="signals-heading">Trend readout</h2>
-              </div>
-              <p className="section-subtitle">
-                Recency-weighted lean from {analysis.sampleSize} published results
-              </p>
+        <section className="nx-signal-grid">
+          <article className="nx-card nx-signal">
+            <div className="nx-card-head">
+              <span><Target size={15} /> Next round signal</span>
+              <span className="nx-period">#{data.currentIssue ?? "—"}</span>
             </div>
-            <span className="micro-label">Auto-refreshes every 12 sec</span>
-          </div>
+            <div className="nx-signal-body">
+              <div className={`nx-pick ${pickClass(pick?.value)}`}>
+                {pick?.value ?? "Waiting…"}
+              </div>
+              <StrengthRing value={pick?.strength ?? 0} />
+            </div>
+            <div className="nx-signal-foot">
+              <div>
+                <span className="nx-muted">Time left</span>
+                <strong className="nx-countdown">
+                  {remaining === null ? "--:--" : formatCountdown(remaining)}
+                </strong>
+              </div>
+              <button
+                type="button"
+                className="nx-refresh"
+                onClick={() => void refetch()}
+                disabled={isFetching}
+              >
+                <RefreshCw size={14} className={isFetching ? "animate-spin" : undefined} />
+                {isFetching ? "Updating" : "Refresh"}
+              </button>
+            </div>
+          </article>
 
-          <div className="signal-grid">
-            <SignalCard title="Big / Small" signal={analysis.bigSmall} tone="green" />
-            <SignalCard
-              title="Primary color"
-              signal={analysis.color}
-              tone={analysis.color.value === "Red" ? "red" : "green"}
-            />
-            <SignalCard title="Number" signal={analysis.number} tone="violet" />
-          </div>
+          <article className="nx-card nx-stats">
+            <div className="nx-card-head">
+              <span><Trophy size={15} /> Performance</span>
+              <span className="nx-muted">{records.length} rounds</span>
+            </div>
+            <div className="nx-rate">
+              <div className="nx-rate-bar">
+                <span style={{ width: `${winRate}%` }} />
+              </div>
+              <strong>{winRate}%</strong>
+            </div>
+            <div className="nx-stat-row">
+              <div className="nx-stat is-win"><span>Wins</span><strong>{wins}</strong></div>
+              <div className="nx-stat is-loss"><span>Losses</span><strong>{records.length - wins}</strong></div>
+              <div className="nx-stat">
+                <span><Flame size={12} /> Streak</span>
+                <strong>{streak.count > 0 ? `${streak.count} ${streak.won ? "W" : "L"}` : "—"}</strong>
+              </div>
+            </div>
+            <div className="nx-recent">
+              <span className="nx-muted">Latest results</span>
+              <div className="nx-balls">
+                {draws.slice(0, 10).map((draw) => (
+                  <Ball key={draw.issueNumber} draw={draw} />
+                ))}
+              </div>
+            </div>
+          </article>
         </section>
 
-        <section className="analysis-grid" aria-label="History breakdown">
-          <div className="panel chart-panel">
-            <div className="section-heading chart-heading">
-              <div>
-                <h2 className="section-title">Number frequency</h2>
-                <p className="section-subtitle">Observed in the latest {analysis.sampleSize} results</p>
-              </div>
-              <div className="legend" aria-label="Color legend">
-                <span className="legend-item"><span className="legend-dot" /> Green</span>
-                <span className="legend-item"><span className="legend-dot dot-red" /> Red</span>
-              </div>
-            </div>
-            <NumberFrequency signal={analysis.number} />
-            <div className="chart-summary">
-              <span>Color key follows the draw feed’s primary color.</span>
-              <strong>{analysis.sampleSize} draws</strong>
-            </div>
+        <section className="nx-card nx-history">
+          <div className="nx-card-head">
+            <span><History size={15} /> Signal history</span>
+            <span className="nx-muted">
+              {mode === "color" ? "Color" : "Big / Small"} · WinGo {period.label}
+            </span>
           </div>
-
-          <div className="panel history-panel">
-            <div className="table-title-row">
-              <div>
-                <h2 className="section-title">Published draw history</h2>
-                <p className="section-subtitle">Most recent first · {period.label}</p>
-              </div>
-              <span className="micro-label">{data.draws.length} results</span>
-            </div>
-            <div className="history-table-wrap">
-              <table className="history-table">
-                <thead>
+          <div className="nx-table-wrap">
+            <table className="nx-table">
+              <thead>
+                <tr>
+                  <th>Period</th>
+                  <th>Signal</th>
+                  <th>Strength</th>
+                  <th>Result</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                {records.slice(0, HISTORY_ROWS).map((record) => (
+                  <HistoryRow
+                    key={record.issueNumber}
+                    record={record}
+                    live={liveIssues.has(record.issueNumber)}
+                  />
+                ))}
+                {records.length === 0 && (
                   <tr>
-                    <th scope="col">Period</th>
-                    <th scope="col">No.</th>
-                    <th scope="col">Color</th>
-                    <th scope="col">Size</th>
+                    <td colSpan={5} className="nx-empty">History builds up as rounds finish.</td>
                   </tr>
-                </thead>
-                <tbody>
-                  {data.draws.map((draw) => <HistoryRow key={draw.issueNumber} draw={draw} />)}
-                  {data.draws.length === 0 && (
-                    <tr><td className="empty-row" colSpan={4}>No published results available yet.</td></tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
+                )}
+              </tbody>
+            </table>
           </div>
         </section>
 
-        <footer className="disclaimer">
-          <strong>Read this as a trend tool, not a promise.</strong> Estimates summarize historical
-          frequencies with more weight on recent results. Past outcomes do not determine future
-          draws, and this display does not calculate guaranteed odds.
+        <footer className="nx-footer">
+          <Zap size={14} /> Signals follow recent trends; WinGo results are random, so no signal
+          is guaranteed. Win rate and history use the real published results.
         </footer>
       </div>
     </main>
   );
 }
 
-function formatCountdown(seconds: number): string {
-  const minutes = Math.floor(seconds / 60);
-  const remainder = seconds % 60;
-  return `${String(minutes).padStart(2, "0")}:${String(remainder).padStart(2, "0")}`;
+function currentStreak(records: SignalRecord[]) {
+  const first = records[0];
+  if (!first) return { count: 0, won: false };
+  let count = 0;
+  for (const record of records) {
+    if (record.won !== first.won) break;
+    count += 1;
+  }
+  return { count, won: first.won };
 }
 
-function getSignalClass(value: string | null): string {
-  if (value === "Red") return "tone-red";
-  if (value === "Green") return "tone-green";
-  if (value === "Violet") return "tone-violet";
-  return "";
+function pickClass(value: string | undefined) {
+  if (value === "Red") return "is-red";
+  if (value === "Green") return "is-green";
+  if (value === "Big") return "is-big";
+  if (value === "Small") return "is-small";
+  return "is-empty";
 }
 
-function SignalCard({
-  title,
-  signal,
-  tone,
-}: {
-  title: string;
-  signal: TrendSignal;
-  tone: "green" | "red" | "violet";
-}) {
-  const selected = signal.breakdown.find((bucket) => bucket.value === signal.value);
-  const share = Math.round(signal.weightedShare * 100);
+function formatCountdown(seconds: number) {
+  const m = Math.floor(seconds / 60);
+  const s = seconds % 60;
+  return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+}
 
+function StrengthRing({ value }: { value: number }) {
+  const radius = 42;
+  const circumference = 2 * Math.PI * radius;
   return (
-    <article className={`panel signal-card signal-${tone}`}>
-      <div className="signal-title-row">
-        <span className="signal-name">{title}</span>
-        <span className="signal-tag">History lean</span>
+    <div className="nx-ring" role="meter" aria-label="Signal strength" aria-valuenow={value} aria-valuemin={0} aria-valuemax={100}>
+      <svg viewBox="0 0 100 100">
+        <circle cx="50" cy="50" r={radius} className="nx-ring-track" />
+        <circle
+          cx="50"
+          cy="50"
+          r={radius}
+          className="nx-ring-fill"
+          strokeDasharray={circumference}
+          strokeDashoffset={circumference * (1 - value / 100)}
+        />
+      </svg>
+      <div className="nx-ring-label">
+        <strong>{value ? `${value}%` : "—"}</strong>
+        <span>Strength</span>
       </div>
-      <div className="signal-value-row">
-        <strong className={`signal-value ${getSignalClass(signal.value)}${signal.value === null ? " signal-empty" : ""}`}>
-          {signal.value ?? "No read yet"}
-        </strong>
-        <span className="signal-share">{signal.value === null ? "—" : `${share}%`}</span>
-      </div>
-      <div className="signal-stats">
-        <span>Observed <strong>{selected?.observations ?? 0} / {signal.sampleSize}</strong></span>
-        <span>Historic share <strong>{Math.round((selected?.share ?? 0) * 100)}%</strong></span>
-      </div>
-      <div
-        className="signal-meter"
-        role="meter"
-        aria-label={`${title} recency-weighted historical share`}
-        aria-valuemin={0}
-        aria-valuemax={100}
-        aria-valuenow={share}
-      >
-        <span className="signal-meter-fill" style={{ width: `${share}%` }} />
-      </div>
-    </article>
-  );
-}
-
-function NumberFrequency({ signal }: { signal: TrendSignal }) {
-  const highestCount = Math.max(1, ...signal.breakdown.map((bucket) => bucket.observations));
-
-  return (
-    <div className="number-chart" role="img" aria-label="Observed draw frequency for numbers zero to nine">
-      {signal.breakdown.map((bucket) => {
-        const green = Number(bucket.value) % 2 === 1 || bucket.value === "5";
-        const barHeight = (bucket.observations / highestCount) * 100;
-        return (
-          <div className="frequency-column" key={bucket.value}>
-            <span className="frequency-count">{bucket.observations}</span>
-            <span className="frequency-track">
-              <span
-                className="frequency-bar"
-                style={{
-                  height: `${barHeight}%`,
-                  background: green
-                    ? "linear-gradient(180deg, var(--signal-green), color-mix(in oklab, var(--signal-green) 45%, transparent))"
-                    : "linear-gradient(180deg, var(--signal-red), color-mix(in oklab, var(--signal-red) 45%, transparent))",
-                }}
-              />
-            </span>
-            <span className="frequency-label">{bucket.value}</span>
-          </div>
-        );
-      })}
     </div>
   );
 }
 
-function HistoryRow({ draw }: { draw: WingoDraw }) {
+function Ball({ draw }: { draw: WingoDraw }) {
   const color = getWingoColor(draw);
   const violet = draw.color.toLowerCase().includes("violet");
-  const colorName = violet ? `${color} + violet` : color;
-  const size = draw.number >= 5 ? "Big" : "Small";
+  return (
+    <span className={`nx-ball ${color === "Red" ? "is-red" : "is-green"}${violet ? " has-violet" : ""}`}>
+      {draw.number}
+    </span>
+  );
+}
 
+function HistoryRow({ record, live }: { record: SignalRecord; live: boolean }) {
   return (
     <tr>
-      <td className="period-cell">{draw.issueNumber}</td>
-      <td><span className={`number-pill ${color === "Red" ? "tone-red" : ""}`}>{draw.number}</span></td>
-      <td><span className={`result-color ${violet ? "tone-violet" : color === "Red" ? "tone-red" : ""}`}>{colorName}</span></td>
-      <td><span className="size-chip">{size}</span></td>
+      <td className="nx-mono">
+        {record.issueNumber.slice(-6)}
+        {live && <span className="nx-live-tag">LIVE</span>}
+      </td>
+      <td><span className={`nx-chip ${pickClass(record.pick)}`}>{record.pick}</span></td>
+      <td className="nx-mono">{record.strength}%</td>
+      <td>
+        <span className="nx-result">
+          <span className={`nx-mini-ball ${record.resultNumber % 2 === 0 ? "is-red" : "is-green"}`}>
+            {record.resultNumber}
+          </span>
+          <span className="nx-result-text">{record.resultValue}</span>
+        </span>
+      </td>
+      <td>
+        <span className={`nx-status ${record.won ? "is-win" : "is-loss"}`}>
+          {record.won ? "WIN" : "LOSS"}
+        </span>
+      </td>
     </tr>
   );
 }
