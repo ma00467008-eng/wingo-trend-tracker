@@ -1,10 +1,10 @@
-import { queryOptions, useSuspenseQuery } from "@tanstack/react-query";
+import { queryOptions, useQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
-import { Crown, Flame, History, Info, RefreshCw, Target, Trophy, Zap } from "lucide-react";
+import { Crown, Flame, History, Info, KeyRound, Loader2, LogOut, RefreshCw, ShieldCheck, Target, Trophy, Zap } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { z } from "zod";
 
-import { getWingoFeed } from "@/lib/wingo.functions";
+import { getWingoFeed, verifyAccess } from "@/lib/wingo.functions";
 import {
   makePick,
   mergeDraws,
@@ -19,11 +19,12 @@ import {
   type WingoDraw,
   type WingoGameCode,
 } from "@/lib/wingo";
+import type { WingoFeedResult } from "@/lib/wingo.server";
 
-const feedQueryOptions = (gameCode: WingoGameCode) =>
+const feedQueryOptions = (gameCode: WingoGameCode, uid: string) =>
   queryOptions({
-    queryKey: ["wingo-feed", gameCode],
-    queryFn: () => getWingoFeed({ data: { gameCode } }),
+    queryKey: ["wingo-feed", gameCode, uid],
+    queryFn: () => getWingoFeed({ data: { gameCode, uid } }),
     staleTime: 4_000,
     refetchInterval: 5_000,
     refetchIntervalInBackground: false,
@@ -35,9 +36,6 @@ export const Route = createFileRoute("/")({
     period: z.string().default("30s").catch("30s"),
     mode: z.enum(["color", "size"]).default("color").catch("color"),
   }),
-  loaderDeps: ({ search }) => ({ period: getWingoPeriod(search.period) }),
-  loader: ({ context, deps }) =>
-    context.queryClient.ensureQueryData(feedQueryOptions(deps.period.code)),
   head: () => ({
     meta: [
       { title: "Nobita X WinGo Hack — Live signals & results" },
@@ -52,7 +50,7 @@ export const Route = createFileRoute("/")({
       { name: "twitter:card", content: "summary_large_image" },
     ],
   }),
-  component: Dashboard,
+  component: AccessGate,
 });
 
 const HISTORY_ROWS = 10;
@@ -122,11 +120,184 @@ function useSessionSignals(
   );
 }
 
-function Dashboard() {
+const UID_KEY = "nxw:uid";
+type AccessStatus = Awaited<ReturnType<typeof verifyAccess>>["status"];
+
+function accessMessage(status: AccessStatus | "invalid" | null, fallback?: string) {
+  if (status === "not_found") return "No WinGo account has this UID. Check it and try again.";
+  if (status === "no_deposit") return "Deposit at least Rs 300 on WinGo today to unlock the hack.";
+  if (status === "invalid") return "Enter the number-only UID from your WinGo account.";
+  if (status === "error") return fallback ?? "Couldn't check your account right now. Try again.";
+  return null;
+}
+
+function AccessGate() {
+  const [uid, setUid] = useState<string | null>(null);
+  const [ready, setReady] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    setUid(localStorage.getItem(UID_KEY));
+    setReady(true);
+  }, []);
+
+  if (!ready) return <main className="nx-shell" />;
+  if (!uid) {
+    return (
+      <AccessScreen
+        notice={notice}
+        onGranted={(value) => {
+          localStorage.setItem(UID_KEY, value);
+          setNotice(null);
+          setUid(value);
+        }}
+      />
+    );
+  }
+  return (
+    <Dashboard
+      uid={uid}
+      onLocked={(message) => {
+        localStorage.removeItem(UID_KEY);
+        setNotice(message);
+        setUid(null);
+      }}
+    />
+  );
+}
+
+function AccessScreen({ notice, onGranted }: { notice: string | null; onGranted: (uid: string) => void }) {
+  const [value, setValue] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(notice);
+
+  async function submit(event: React.FormEvent) {
+    event.preventDefault();
+    const uid = value.trim();
+    if (!/^[0-9]{3,20}$/.test(uid)) {
+      setError(accessMessage("invalid"));
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      const result = await verifyAccess({ data: { uid } });
+      if (result.status === "granted") onGranted(uid);
+      else setError(accessMessage(result.status, "message" in result ? result.message : undefined));
+    } catch {
+      setError(accessMessage("error"));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <main className="nx-shell">
+      <div className="nx-wrap nx-gate-wrap">
+        <form className="nx-card nx-gate" onSubmit={submit}>
+          <img src="/nobita-avatar.jpg" alt="Nobita logo" className="nx-gate-avatar" />
+          <h1 className="nx-title">
+            Nobita <span>X</span> WinGo Hack
+          </h1>
+          <p className="nx-lead">Enter your WinGo UID to unlock today's signals.</p>
+          <div className="nx-gate-rule">
+            <ShieldCheck size={16} /> Needs a deposit of at least <strong>Rs 300 today</strong> on
+            your WinGo account.
+          </div>
+          <label className="nx-gate-label" htmlFor="uid">WinGo UID</label>
+          <div className="nx-gate-input">
+            <KeyRound size={16} />
+            <input
+              id="uid"
+              inputMode="numeric"
+              autoComplete="off"
+              placeholder="e.g. 4829105"
+              value={value}
+              onChange={(event) => setValue(event.target.value.replace(/[^0-9]/g, ""))}
+              maxLength={20}
+            />
+          </div>
+          {error && (
+            <div className="nx-notice" role="alert">
+              <Info size={15} /> {error}
+            </div>
+          )}
+          <button type="submit" className="nx-gate-btn" disabled={busy || value.length === 0}>
+            {busy ? <Loader2 size={16} className="animate-spin" /> : <Zap size={16} />}
+            {busy ? "Checking…" : "Unlock hack"}
+          </button>
+          <p className="nx-gate-foot">
+            Access resets every day at midnight (Pakistan time). Signals follow recent trends and
+            are never guaranteed.
+          </p>
+        </form>
+      </div>
+    </main>
+  );
+}
+
+function Dashboard({ uid, onLocked }: { uid: string; onLocked: (message: string | null) => void }) {
   const { period: rawPeriod, mode } = Route.useSearch();
   const period = getWingoPeriod(rawPeriod);
+  const query = useQuery(feedQueryOptions(period.code, uid));
+  const result = query.data;
+
+  useEffect(() => {
+    if (result?.denied) onLocked(accessMessage(result.access.status, "message" in result.access ? result.access.message : undefined));
+  }, [result, onLocked]);
+
+  if (!result || result.denied) {
+    return (
+      <main className="nx-shell">
+        <div className="nx-wrap nx-gate-wrap">
+          <div className="nx-card nx-gate">
+            {query.isError ? (
+              <>
+                <div className="nx-notice"><Info size={15} /> Couldn't load signals. Try again.</div>
+                <button type="button" className="nx-gate-btn" onClick={() => void query.refetch()}>
+                  <RefreshCw size={16} /> Retry
+                </button>
+              </>
+            ) : (
+              <p className="nx-lead"><Loader2 size={16} className="animate-spin" /> Checking access…</p>
+            )}
+          </div>
+        </div>
+      </main>
+    );
+  }
+
+  return (
+    <SignalsView
+      uid={uid}
+      data={result.feed}
+      isFetching={query.isFetching}
+      refetch={() => void query.refetch()}
+      onLogout={() => onLocked(null)}
+      period={period}
+      mode={mode}
+    />
+  );
+}
+
+function SignalsView({
+  uid,
+  data,
+  isFetching,
+  refetch,
+  onLogout,
+  period,
+  mode,
+}: {
+  uid: string;
+  data: WingoFeedResult;
+  isFetching: boolean;
+  refetch: () => void;
+  onLogout: () => void;
+  period: ReturnType<typeof getWingoPeriod>;
+  mode: SignalMode;
+}) {
   const navigate = Route.useNavigate();
-  const { data, isFetching, refetch } = useSuspenseQuery(feedQueryOptions(period.code));
   const draws = useStoredDraws(period.code, data.draws);
   const [now, setNow] = useState<number | null>(null);
 
@@ -182,10 +353,15 @@ function Dashboard() {
               <span className="nx-brand-sub">HACK</span>
             </div>
           </div>
-          <span className={`nx-live${data.ok ? "" : " is-off"}`}>
-            <span className="nx-live-dot" />
-            {data.ok ? "LIVE" : "OFFLINE"}
-          </span>
+          <div className="nx-top-right">
+            <span className={`nx-live${data.ok ? "" : " is-off"}`}>
+              <span className="nx-live-dot" />
+              {data.ok ? "LIVE" : "OFFLINE"}
+            </span>
+            <button type="button" className="nx-uid" onClick={onLogout} title="Change UID">
+              UID {uid} <LogOut size={12} />
+            </button>
+          </div>
         </header>
 
         <section className="nx-hero">
@@ -267,7 +443,7 @@ function Dashboard() {
               <button
                 type="button"
                 className="nx-refresh"
-                onClick={() => void refetch()}
+                onClick={refetch}
                 disabled={isFetching}
               >
                 <RefreshCw size={14} className={isFetching ? "animate-spin" : undefined} />
