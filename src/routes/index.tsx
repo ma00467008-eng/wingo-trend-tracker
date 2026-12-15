@@ -55,7 +55,7 @@ export const Route = createFileRoute("/")({
   component: Dashboard,
 });
 
-const HISTORY_ROWS = 50;
+const HISTORY_ROWS = 10;
 
 function useStoredDraws(gameCode: WingoGameCode, fresh: WingoDraw[]) {
   const key = `nxw:draws:${gameCode}`;
@@ -127,8 +127,10 @@ function Dashboard() {
 
   const pick = useMemo(() => makePick(draws, mode), [draws, mode]);
   const records = useMemo(() => replaySignals(draws, mode), [draws, mode]);
-  const wins = records.filter((record) => record.won).length;
-  const winRate = records.length === 0 ? 0 : Math.round((wins / records.length) * 100);
+  const recent = records.slice(0, HISTORY_ROWS);
+  const wins = recent.filter((record) => record.won).length;
+  const losses = recent.length - wins;
+  const winRate = recent.length === 0 ? 0 : Math.round((wins / recent.length) * 100);
   const streak = currentStreak(records);
 
   return (
@@ -163,7 +165,7 @@ function Dashboard() {
             <div className="nx-hero-stats">
               <div><strong>{winRate}%</strong><span>Win rate</span></div>
               <div><strong>{wins}</strong><span>Wins</span></div>
-              <div><strong>{records.length - wins}</strong><span>Losses</span></div>
+              <div><strong>{losses}</strong><span>Losses</span></div>
             </div>
           </div>
         </section>
@@ -241,7 +243,7 @@ function Dashboard() {
           <article className="nx-card nx-stats">
             <div className="nx-card-head">
               <span><Trophy size={15} /> Performance</span>
-              <span className="nx-muted">{records.length} rounds</span>
+              <span className="nx-muted">Last {recent.length} signals</span>
             </div>
             <div className="nx-rate">
               <div className="nx-rate-bar">
@@ -251,7 +253,7 @@ function Dashboard() {
             </div>
             <div className="nx-stat-row">
               <div className="nx-stat is-win"><span>Wins</span><strong>{wins}</strong></div>
-              <div className="nx-stat is-loss"><span>Losses</span><strong>{records.length - wins}</strong></div>
+              <div className="nx-stat is-loss"><span>Losses</span><strong>{losses}</strong></div>
               <div className="nx-stat">
                 <span><Flame size={12} /> Streak</span>
                 <strong>{streak.count > 0 ? `${streak.count} ${streak.won ? "W" : "L"}` : "—"}</strong>
@@ -270,7 +272,7 @@ function Dashboard() {
 
         <section className="nx-card nx-history">
           <div className="nx-card-head">
-            <span><History size={15} /> Signal history</span>
+            <span><History size={15} /> Last 10 signals</span>
             <span className="nx-muted">
               {mode === "color" ? "Color" : "Big / Small"} · WinGo {period.label}
             </span>
@@ -287,7 +289,7 @@ function Dashboard() {
                 </tr>
               </thead>
               <tbody>
-                {records.slice(0, HISTORY_ROWS).map((record) => (
+                {recent.map((record) => (
                   <HistoryRow
                     key={record.issueNumber}
                     record={record}
@@ -374,7 +376,7 @@ function Ball({ draw }: { draw: WingoDraw }) {
 
 function HistoryRow({ record, live }: { record: SignalRecord; live: boolean }) {
   return (
-    <tr>
+    <tr className="nx-row">
       <td className="nx-mono">
         {record.issueNumber.slice(-6)}
         {live && <span className="nx-live-tag">LIVE</span>}
