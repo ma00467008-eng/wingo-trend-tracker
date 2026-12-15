@@ -214,7 +214,7 @@
 .nx-mode-btn { padding: .75rem; border-radius: 10px; font-weight: 800; letter-spacing: .04em; color: var(--muted-foreground); transition: all .2s; }
 .nx-mode-btn.is-active { background: #111; color: var(--gold); box-shadow: inset 0 0 0 1px var(--gold); }
 
-.nx-notice { display: flex; gap: .5rem; align-items: center; padding: .75rem 1rem; border-radius: 12px; border: 1px solid color-mix(in oklab, var(--signal-red) 50%, transparent); color: var(--signal-red); }
+.nx-notice { display: flex; gap: .5rem; align-items: flex-start; text-align: left; font-size: .85rem; line-height: 1.4; animation: nx-fade-up .25s ease; padding: .75rem 1rem; border-radius: 12px; border: 1px solid color-mix(in oklab, var(--signal-red) 50%, transparent); color: var(--signal-red); }
 
 .nx-card { border-radius: 18px; border: 1px solid var(--line); background: var(--panel); padding: 1rem; }
 .nx-card-head { display: flex; justify-content: space-between; align-items: center; gap: .5rem; margin-bottom: .8rem; }
@@ -323,3 +323,27 @@
 .nx-gate-foot { font-size: .72rem; opacity: .6; }
 .nx-top-right { display: flex; align-items: center; gap: .5rem; }
 .nx-uid { display: inline-flex; align-items: center; gap: .3rem; padding: .3rem .6rem; border-radius: 999px; font-size: .7rem; font-weight: 700; border: 1px solid var(--line); background: transparent; color: var(--gold); cursor: pointer; }
+
+/* WinZo VIP access popup */
+.nx-gate-input.has-error { border-color: color-mix(in oklab, var(--signal-red) 70%, transparent); }
+.nx-notice svg { flex-shrink: 0; margin-top: .1rem; }
+.nx-gate-register { display: flex; flex-wrap: wrap; gap: .4rem; justify-content: center; align-items: center; font-size: .85rem; opacity: .9; }
+.nx-gate-register a { display: inline-flex; gap: .3rem; align-items: center; color: var(--gold); font-weight: 700; text-decoration: none; border-bottom: 1px dashed color-mix(in oklab, var(--gold) 60%, transparent); }
+.nx-gate-btn { text-decoration: none; transition: transform .15s ease, filter .15s ease; }
+.nx-gate-btn:not(:disabled):active { transform: scale(.98); }
+.nx-pop-backdrop { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; padding: 1.25rem; background: rgba(0,0,0,.72); backdrop-filter: blur(4px); animation: nx-fade .2s ease; }
+.nx-pop { position: relative; width: min(100%, 380px); max-height: 92vh; overflow-y: auto; display: flex; flex-direction: column; gap: .8rem; text-align: center; padding: 1.6rem 1.3rem 1.3rem; border-radius: 20px; border: 1px solid color-mix(in oklab, var(--gold) 45%, transparent); background: linear-gradient(180deg, color-mix(in oklab, var(--gold) 10%, var(--panel)), var(--panel) 45%); box-shadow: 0 30px 60px -20px rgba(0,0,0,.8), 0 0 40px -12px color-mix(in oklab, var(--gold) 50%, transparent); animation: nx-pop-in .28s cubic-bezier(.2,.9,.3,1.2); }
+.nx-pop-close { position: absolute; top: .7rem; right: .7rem; width: 32px; height: 32px; display: grid; place-items: center; border-radius: 50%; border: 1px solid var(--line); background: transparent; color: inherit; cursor: pointer; opacity: .8; }
+.nx-pop-icon { width: 64px; height: 64px; margin: 0 auto; display: grid; place-items: center; border-radius: 50%; }
+.nx-pop-icon.is-gold { color: #1a1408; background: linear-gradient(135deg, #ffe27a, var(--gold) 55%, #c98a00); }
+.nx-pop-icon.is-warn { color: #fff; background: linear-gradient(135deg, #ff8a7a, var(--signal-red)); }
+.nx-pop-title { font-size: 1.3rem; font-weight: 800; color: var(--gold); }
+.nx-pop-text { font-size: .9rem; line-height: 1.5; opacity: .9; }
+.nx-pop-text strong, .nx-pop-steps strong { color: var(--gold); }
+.nx-pop-steps { list-style: none; padding: .8rem; margin: 0; display: flex; flex-direction: column; gap: .55rem; text-align: left; border-radius: 14px; background: color-mix(in oklab, black 30%, var(--panel)); border: 1px solid var(--line); font-size: .85rem; line-height: 1.4; }
+.nx-pop-steps li { display: flex; gap: .6rem; align-items: flex-start; }
+.nx-pop-steps li span { flex-shrink: 0; width: 22px; height: 22px; display: grid; place-items: center; border-radius: 50%; font-size: .75rem; font-weight: 800; color: #1a1408; background: var(--gold); }
+.nx-pop-secondary { background: transparent; border: 0; color: inherit; opacity: .75; font-size: .85rem; text-decoration: underline; cursor: pointer; padding: .3rem; }
+@keyframes nx-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes nx-fade-up { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+@keyframes nx-pop-in { from { opacity: 0; transform: scale(.9) translateY(10px); } to { opacity: 1; transform: none; } }
