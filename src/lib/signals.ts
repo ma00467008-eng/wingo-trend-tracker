@@ -31,9 +31,13 @@ export function toStrength(weightedShare: number): number {
 }
 
 /** Signal for the round that follows `draws` (newest first). */
-export function makePick(draws: WingoDraw[], mode: SignalMode): SignalPick | null {
+export function makePick(
+  draws: WingoDraw[],
+  mode: SignalMode,
+  minSample = MIN_SAMPLE,
+): SignalPick | null {
   const window = draws.slice(0, WINDOW);
-  if (window.length < MIN_SAMPLE) return null;
+  if (window.length < Math.max(1, minSample)) return null;
   const analysis = analyzeWingoHistory(window);
   const signal = mode === "color" ? analysis.color : analysis.bigSmall;
   if (!signal.value) return null;
@@ -57,10 +61,11 @@ export function replaySignals(draws: WingoDraw[], mode: SignalMode): SignalRecor
   for (let index = 0; index < draws.length; index += 1) {
     const draw = draws[index]!;
     const prior = draws.slice(index + 1);
-    if (prior.length < MIN_SAMPLE || prior[0]!.issueNumber !== previousIssue(draw.issueNumber)) {
+    // Replay uses every earlier result available, so a first visit can already fill the table.
+    if (prior.length < 1 || prior[0]!.issueNumber !== previousIssue(draw.issueNumber)) {
       continue;
     }
-    const pick = makePick(prior, mode);
+    const pick = makePick(prior, mode, 1);
     if (!pick) continue;
     const actual = resultValue(draw, mode);
     records.push({
