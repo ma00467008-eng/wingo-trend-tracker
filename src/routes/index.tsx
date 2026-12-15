@@ -326,6 +326,7 @@ function AccessScreen({ notice, onGranted }: { notice: GateNotice | null; onGran
               <UserPlus size={14} /> Create account <ExternalLink size={12} />
             </a>
           </div>
+          <p className="nx-gate-foot">Access resets every day at midnight (Pakistan time).</p>
         </form>
       </div>
       {popup && <AccessPopup reason={popup.reason} uid={popup.uid} onClose={() => setPopup(null)} />}
