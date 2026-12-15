@@ -20,7 +20,7 @@ const responseSchema = z.object({ found: z.boolean(), eligible: z.boolean() });
 export const uidSchema = z
   .string()
   .trim()
-  .regex(/^[0-9]{3,20}$/, "Enter the number-only UID from your WinGo account.");
+  .regex(/^[0-9]{3,20}$/, "Please enter your WinZo VIP UID using numbers only.");
 
 const cache = new Map<string, { result: AccessResult; at: number }>();
 const CACHE_MS = 60_000;
@@ -52,7 +52,7 @@ export async function checkAccess(uid: string): Promise<AccessResult> {
         : { status: "no_deposit", uid };
   } catch (error) {
     console.error("[access] check failed", error);
-    return { status: "error", uid, message: "Couldn't check your account right now. Try again in a moment." };
+    return { status: "error", uid, message: "We couldn't reach WinZo VIP to check your account. Please try again in a moment." };
   }
   cache.set(uid, { result, at: Date.now() });
   return result;
