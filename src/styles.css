@@ -431,3 +431,9 @@
 .nx-num-pick { font-family: ui-monospace, monospace; font-size: .8rem; padding: .1rem .4rem; border-radius: 6px; border: 1px solid var(--line); white-space: nowrap; }
 .nx-num-pick.is-hit { color: #1a1408; background: var(--gold); border-color: transparent; font-weight: 800; }
 .nx-layers li .nx-chip { flex-shrink: 0; }
+
+.nx-pick.is-skip { background: linear-gradient(135deg, #3a3a3a, #222); color: #bdbdbd; border: 1px dashed rgba(255,255,255,.25); }
+.nx-confirm { margin: 10px 0 0; padding: 8px 10px; border-radius: 10px; font-size: 12.5px; line-height: 1.35;
+  background: rgba(245,197,24,.12); border: 1px solid rgba(245,197,24,.35); color: #f5d76e; }
+.nx-confirm.is-skip { background: rgba(255,255,255,.05); border-color: rgba(255,255,255,.15); color: #bdbdbd; }
+.nx-confirm.is-risk { background: rgba(255,80,80,.12); border-color: rgba(255,90,90,.45); color: #ff9c9c; }
