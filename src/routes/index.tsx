@@ -88,7 +88,7 @@ function useStoredDraws(gameCode: WingoGameCode, fresh: WingoDraw[], archive: Wi
   return draws;
 }
 
-type LockedSignal = { issueNumber: string; pick: string; strength: number; numbers?: number[]; seenAt: number };
+type LockedSignal = { issueNumber: string; pick: string; strength: number; numbers?: number[]; agree?: number; seenAt: number };
 
 /**
  * Remembers the signal shown for each round while the page is open. Nothing is saved,
@@ -100,6 +100,7 @@ function useSessionSignals(
   currentIssue: string | null,
   pick: { value: string; strength: number } | null,
   numbers?: number[],
+  agree?: number,
 ) {
   const [locked, setLocked] = useState<Record<string, LockedSignal>>({});
   const prefix = `${gameCode}:${mode}:`;
@@ -117,11 +118,12 @@ function useSessionSignals(
               pick: pick.value,
               strength: pick.strength,
               ...(numbers && numbers.length > 0 ? { numbers } : {}),
+              ...(agree !== undefined ? { agree } : {}),
               seenAt: Date.now(),
             },
           },
     );
-  }, [prefix, currentIssue, pick, numbers]);
+  }, [prefix, currentIssue, pick, numbers, agree]);
 
   return useMemo(
     () =>
@@ -531,7 +533,7 @@ function SignalsView({
   );
   const skip = analysis?.skip ?? false;
   // Skipped rounds are not signals, so they never count as a win or a loss.
-  const shown = useSessionSignals(period.code, mode, data.currentIssue, skip ? null : pick, analysis?.numbers);
+  const shown = useSessionSignals(period.code, mode, data.currentIssue, skip ? null : pick, analysis?.numbers, analysis?.agree);
   const records = useMemo<ViewRecord[]>(() => {
     const byIssue = new Map(draws.map((draw) => [draw.issueNumber, draw]));
     return shown
@@ -547,6 +549,8 @@ function SignalsView({
             resultNumber: draw.number,
             resultValue: actual,
             won: signal.pick === actual,
+            // Premium signals backed by only 1–2 checks carry a warning, so they don't count.
+            counted: signal.agree === undefined || signal.agree >= 3,
             ...(signal.numbers ? { numbers: signal.numbers, numberHit: signal.numbers.includes(draw.number) } : {}),
           },
         ];
@@ -554,10 +558,11 @@ function SignalsView({
       .sort((a, b) => (BigInt(b.issueNumber) > BigInt(a.issueNumber) ? 1 : -1));
   }, [shown, draws, mode]);
   const recent = records.slice(0, HISTORY_ROWS);
-  const wins = recent.filter((record) => record.won).length;
-  const losses = recent.length - wins;
-  const winRate = recent.length === 0 ? 0 : Math.round((wins / recent.length) * 100);
-  const streak = currentStreak(records);
+  const scored = records.filter((record) => record.counted).slice(0, HISTORY_ROWS);
+  const wins = scored.filter((record) => record.won).length;
+  const losses = scored.length - wins;
+  const winRate = scored.length === 0 ? 0 : Math.round((wins / scored.length) * 100);
+  const streak = currentStreak(scored);
 
   return (
     <main className="nx-shell">
@@ -657,10 +662,12 @@ function SignalsView({
               <StrengthRing value={skip ? 0 : (pick?.strength ?? 0)} />
             </div>
             {analysis && (
-              <p className={`nx-confirm${skip ? " is-skip" : analysis.risky ? " is-risk" : ""}`}>
+              <p className={`nx-confirm${skip ? " is-skip" : analysis.risky ? " is-risk" : analysis.agree === 2 ? " is-warn" : ""}`}>
                 {skip
                   ? `Skip this round — ${analysis.skipReason?.toLowerCase()}. Wait for the next signal.`
-                  : analysis.risky
+: analysis.agree === 2
+                    ? "⚠ 50/50 — only 2 of 5 checks agree, so win and loss chances are about equal. Bet small or skip this round."
+                    : analysis.risky
                     ? "⚠ High risk — only 1 of 5 checks backs this signal and loss chances are high. Take the risk with a small bet, or skip this round."
                     : `${analysis.agree} of 5 checks agree${analysis.agree >= 4 ? " — strong signal" : analysis.agree === 3 ? " — medium signal" : " — weak signal, bet small"}.`}
               </p>
@@ -701,7 +708,7 @@ function SignalsView({
           <article className="nx-card nx-stats">
             <div className="nx-card-head">
               <span><Trophy size={15} /> Performance</span>
-              <span className="nx-muted">{recent.length === 0 ? "This visit" : `Last ${recent.length} this visit`}</span>
+              <span className="nx-muted">{scored.length === 0 ? (premium ? "3+ check signals" : "This visit") : premium ? `Last ${scored.length} · 3+ checks` : `Last ${scored.length} this visit`}</span>
             </div>
             <div className="nx-rate">
               <div className="nx-rate-bar">
@@ -772,7 +779,7 @@ function SignalsView({
   );
 }
 
-type ViewRecord = SignalRecord & { numbers?: number[]; numberHit?: boolean };
+type ViewRecord = SignalRecord & { counted: boolean; numbers?: number[]; numberHit?: boolean };
 
 function currentStreak(records: ViewRecord[]) {
   const first = records[0];
@@ -857,8 +864,8 @@ function HistoryRow({ record, premium }: { record: ViewRecord; premium: boolean 
         </span>
       </td>
       <td>
-        <span className={`nx-status ${record.won ? "is-win" : "is-loss"}`}>
-          {record.won ? "WIN" : "LOSS"}
+        <span className={`nx-status ${record.won ? "is-win" : record.counted ? "is-loss" : "is-skip"}`}>
+          {record.won ? "WIN" : record.counted ? "LOSS" : "SKIP"}
         </span>
       </td>
     </tr>
