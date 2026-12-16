@@ -1,6 +1,6 @@
 import { queryOptions, useQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
-import { ArrowLeft, BarChart3, Brain, Check, Crown, Database, Layers, Sparkles, ExternalLink, Lock, Flame, History, Info, KeyRound, Loader2, LogOut, RefreshCw, ShieldCheck, Target, Trophy, UserPlus, Wallet, X, Zap } from "lucide-react";
+import { ArrowLeft, BarChart3, Brain, Check, Crown, Coins, Play, Square, TrendingDown, TrendingUp, AlertTriangle, Database, Layers, Sparkles, ExternalLink, Lock, Flame, History, Info, KeyRound, Loader2, LogOut, RefreshCw, ShieldCheck, Target, Trophy, UserPlus, Wallet, X, Zap } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { z } from "zod";
 
@@ -27,6 +27,15 @@ import {
   type WingoGameCode,
 } from "@/lib/wingo";
 import type { WingoFeedResult } from "@/lib/wingo.server";
+import {
+  calcStages,
+  maxStagesFor,
+  newPlan,
+  placeBet,
+  settleBet,
+  STAGE_OPTIONS,
+  type StagePlan,
+} from "@/lib/stages";
 
 type Plan = "basic" | "premium";
 const PLAN_DEPOSIT: Record<Plan, string> = { basic: "Rs 300", premium: "Rs 5,000" };
@@ -391,7 +400,7 @@ function AccessScreen({
   }
 
   return (
-    <main className="nx-shell">
+    <main className={`nx-shell${plan === "premium" ? " is-vip" : ""}`}>
       <div className="nx-wrap nx-gate-wrap">
         <form className="nx-card nx-gate" onSubmit={submit}>
           <button type="button" className="nx-gate-back" onClick={onBack}>
@@ -462,7 +471,7 @@ function Dashboard({ uid, plan, onLocked }: { uid: string; plan: Plan; onLocked:
 
   if (!result || result.denied) {
     return (
-      <main className="nx-shell">
+      <main className={`nx-shell${plan === "premium" ? " is-vip" : ""}`}>
         <div className="nx-wrap nx-gate-wrap">
           <div className="nx-card nx-gate">
             {query.isError ? (
@@ -574,8 +583,47 @@ function SignalsView({
   const winRate = scored.length === 0 ? 0 : Math.round((wins / scored.length) * 100);
   const streak = currentStreak(scored);
 
+  /* ---------------- Stages plan ---------------- */
+  const [stagePlan, setStagePlan] = useStagePlan(uid);
+  const [view, setView] = useState<"signals" | "stages">("signals");
+  const running = stagePlan?.status === "running";
+  const planHere = running && stagePlan.periodKey === period.key;
+  const following = planHere && stagePlan.mode === mode;
+  const currentIssue = data.currentIssue;
+  const lockedNow = currentIssue ? shown.find((signal) => signal.issueNumber === currentIssue) : undefined;
+  const roundAgree = lockedNow?.agree ?? analysis?.agree ?? 0;
+  // Premium players following a plan only bet on medium (3/5) and strong signals.
+  const weakForPlan = following && premium && !skip && pick !== null && roundAgree < 3;
+  const hideSignal = weakForPlan;
+
+  useEffect(() => {
+    if (!stagePlan || stagePlan.status !== "running" || !following || !currentIssue || stagePlan.pending) return;
+    if (stagePlan.bets.some((bet) => bet.issueNumber === currentIssue)) return;
+    if (remaining !== null && remaining <= 3) return; // too late for this round, wait for the next one
+    if (skip || (premium && lockedNow && (lockedNow.agree ?? 0) < 3)) {
+      if (stagePlan.lastSkipIssue !== currentIssue) {
+        setStagePlan({ ...stagePlan, skipped: stagePlan.skipped + 1, lastSkipIssue: currentIssue });
+      }
+      return;
+    }
+    if (!lockedNow) return;
+    const next = placeBet(stagePlan, currentIssue, lockedNow.pick);
+    if (next !== stagePlan) setStagePlan(next);
+  }, [stagePlan, following, currentIssue, remaining, skip, premium, lockedNow, setStagePlan]);
+
+  useEffect(() => {
+    if (!stagePlan?.pending || stagePlan.periodKey !== period.key) return;
+    const draw = draws.find((item) => item.issueNumber === stagePlan.pending!.issueNumber);
+    if (draw) setStagePlan(settleBet(stagePlan, draw));
+  }, [stagePlan, draws, period.key, setStagePlan]);
+
+  const goToPlan = () => {
+    if (!stagePlan) return;
+    navigate({ search: (prev) => ({ ...prev, period: stagePlan.periodKey, mode: stagePlan.mode }) });
+  };
+
   return (
-    <main className="nx-shell">
+    <main className={`nx-shell${premium ? " is-vip" : ""}`}>
       <div className="nx-wrap">
         <header className="nx-topbar">
           <div className="nx-brand">
@@ -584,10 +632,15 @@ function SignalsView({
               <span className="nx-brand-name">
                 NOBITA <span className="nx-x">X</span> WINGO
               </span>
-              <span className="nx-brand-sub">{premium ? "PREMIUM" : "HACK"}</span>
+              <span className="nx-brand-sub">{premium ? <><Crown size={10} /> PREMIUM</> : "HACK"}</span>
             </div>
           </div>
           <div className="nx-top-right">
+            {stagePlan && (
+              <button type="button" className="nx-bal-chip" onClick={() => setView("signals")} title="Stages plan balance">
+                <Wallet size={12} /> Rs {formatRs(stagePlan.balance)}
+              </button>
+            )}
             <span className={`nx-live${data.ok ? "" : " is-off"}`}>
               <span className="nx-live-dot" />
               {data.ok ? "LIVE" : "OFFLINE"}
@@ -598,9 +651,24 @@ function SignalsView({
           </div>
         </header>
 
+        {view === "stages" ? (
+          <StagesSetup
+            premium={premium}
+            periodKey={period.key}
+            mode={mode}
+            onCancel={() => setView("signals")}
+            onStart={(plan) => {
+              setStagePlan(plan);
+              setView("signals");
+              navigate({ search: (prev) => ({ ...prev, period: plan.periodKey, mode: plan.mode }) });
+            }}
+          />
+        ) : (
+        <>
         <section className="nx-hero">
           <img src="/nobita-logo.jpg" alt="Head Nobita — Trade like a king" className="nx-hero-img" />
           <div className="nx-hero-copy">
+            {premium && <span className="nx-vip-ribbon"><Crown size={12} /> VIP member</span>}
             <span className="nx-eyebrow"><Crown size={14} /> {premium ? "Premium · Deep trend analysis" : "Trade like a king"}</span>
             <h1 className="nx-title">
               Nobita <span>X</span> WinGo Hack
@@ -649,6 +717,18 @@ function SignalsView({
           ))}
         </div>
 
+        <StagesPanel
+          plan={stagePlan}
+          premium={premium}
+          here={Boolean(following)}
+          currentIssue={currentIssue}
+          weak={weakForPlan}
+          onSetup={() => setView("stages")}
+          onGoToPlan={goToPlan}
+          onCancel={() => stagePlan && setStagePlan({ ...stagePlan, pending: null, status: "cancelled" })}
+          onClose={() => setStagePlan(null)}
+        />
+
         {!data.ok && data.message && (
           <div className="nx-notice" role="status">
             <Info size={15} /> {data.message}
@@ -662,16 +742,21 @@ function SignalsView({
               <span className="nx-period">#{data.currentIssue ?? "—"}</span>
             </div>
             <div className="nx-signal-body">
-              {skip ? (
+              {skip || hideSignal ? (
                 <div className="nx-pick is-skip">SKIP</div>
               ) : (
                 <div className={`nx-pick ${pickClass(pick?.value)}`}>
                   {pick?.value ?? "Waiting…"}
                 </div>
               )}
-              <StrengthRing value={skip ? 0 : (pick?.strength ?? 0)} />
+              <StrengthRing value={skip || hideSignal ? 0 : (pick?.strength ?? 0)} />
             </div>
-            {analysis && (
+            {hideSignal && (
+              <p className="nx-confirm is-skip">
+                Skip this round — the signal is weak ({roundAgree} of 5 checks). Your stages plan only bets on medium and strong signals, so the stage stays the same.
+              </p>
+            )}
+            {analysis && !hideSignal && (
               <p className={`nx-confirm${skip ? " is-skip" : analysis.risky ? " is-risk" : analysis.agree === 2 ? " is-warn" : ""}`}>
                 {skip
                   ? `Skip this round — ${analysis.skipReason?.toLowerCase()}. Wait for the next signal.`
@@ -686,14 +771,31 @@ function SignalsView({
               <div className="nx-numbers">
                 <span className="nx-muted"><Sparkles size={13} /> Shared number signal</span>
                 <div className="nx-numbers-balls">
-                  {analysis.numbers.length === 0 ? (
-                    <span className="nx-muted">{draws.length < 3 ? "Waiting for results…" : skip ? "Skipped" : "No clear shared pick"}</span>
+                  {analysis.numbers.length === 0 || hideSignal ? (
+                    <span className="nx-muted">{draws.length < 3 ? "Waiting for results…" : skip || hideSignal ? "Skipped" : "No clear shared pick"}</span>
                   ) : (
                     analysis.numbers.map((n) => (
                       <span key={n} className={`nx-ball is-lg ${n % 2 === 0 ? "is-red" : "is-green"}${n === 0 || n === 5 ? " has-violet" : ""}`}>{n}</span>
                     ))
                   )}
                 </div>
+              </div>
+            )}
+            {following && stagePlan && (
+              <div className={`nx-betline${stagePlan.pending?.issueNumber === currentIssue ? " is-on" : ""}`}>
+                <Coins size={14} />
+                {stagePlan.pending?.issueNumber === currentIssue ? (
+                  <span>
+                    Bet <strong>Rs {formatRs(stagePlan.pending.amount)}</strong> on{" "}
+                    <span className={`nx-chip ${pickClass(stagePlan.pending.pick)}`}>{stagePlan.pending.pick}</span> · Stage {stagePlan.pending.stage}/{stagePlan.stages}
+                  </span>
+                ) : stagePlan.pending ? (
+                  <span>Waiting for result of #{stagePlan.pending.issueNumber.slice(-6)}…</span>
+                ) : skip || hideSignal ? (
+                  <span>No bet this round — stage {stagePlan.stage + 1} waits for the next signal.</span>
+                ) : (
+                  <span>Next bet: <strong>Rs {formatRs(stagePlan.amounts[stagePlan.stage] ?? 0)}</strong> · Stage {stagePlan.stage + 1}/{stagePlan.stages} — placing on the next signal</span>
+                )}
               </div>
             )}
             <div className="nx-signal-foot">
@@ -745,7 +847,7 @@ function SignalsView({
           </article>
         </section>
 
-        {analysis && <PremiumPanels analysis={analysis} draws={draws} mode={mode} />}
+        {analysis && <PremiumPanels analysis={analysis} draws={draws} mode={mode} hidePick={hideSignal} />}
 
         <section className="nx-card nx-history">
           <div className="nx-card-head">
@@ -779,6 +881,9 @@ function SignalsView({
             </table>
           </div>
         </section>
+
+        </>
+        )}
 
         <footer className="nx-footer">
           <Zap size={14} /> Signals follow recent trends; WinGo results are random, so no signal
@@ -900,7 +1005,7 @@ function RuleDots({ runs, repeat = 2 }: { runs: number[]; repeat?: number }) {
   );
 }
 
-function PremiumPanels({ analysis, draws, mode }: { analysis: PremiumAnalysis; draws: WingoDraw[]; mode: SignalMode }) {
+function PremiumPanels({ analysis, draws, mode, hidePick = false }: { analysis: PremiumAnalysis; draws: WingoDraw[]; mode: SignalMode; hidePick?: boolean }) {
   const { stats, layers, rule } = analysis;
   const filled = Math.min(stats.total, ARCHIVE_LIMIT);
   const maxDigit = Math.max(1, ...stats.digits);
@@ -916,6 +1021,9 @@ function PremiumPanels({ analysis, draws, mode }: { analysis: PremiumAnalysis; d
           <span><Brain size={15} /> Why this signal</span>
           <span className="nx-premium-tag"><Crown size={11} /> Premium</span>
         </div>
+        {hidePick ? (
+          <p className="nx-muted nx-small">Weak round — the checks are hidden while your stages plan skips it. They come back on the next medium or strong signal.</p>
+        ) : (
         <ul className="nx-layers">
           {layers.map((layer) => (
             <li key={layer.key} className={layer.value ? "" : "is-idle"}>
@@ -927,6 +1035,7 @@ function PremiumPanels({ analysis, draws, mode }: { analysis: PremiumAnalysis; d
             </li>
           ))}
         </ul>
+        )}
       </section>
 
       <section className="nx-card nx-premium">
@@ -944,7 +1053,7 @@ function PremiumPanels({ analysis, draws, mode }: { analysis: PremiumAnalysis; d
             );
           })}
         </div>
-        {rule ? (
+        {rule && !hidePick ? (
           <div className="nx-rule-hit">
             <div>
               <strong>Rule {rule.rule.id} · {rule.rule.formula}</strong>
@@ -956,7 +1065,7 @@ function PremiumPanels({ analysis, draws, mode }: { analysis: PremiumAnalysis; d
             <RuleDots runs={rule.rule.runs} />
           </div>
         ) : (
-          <p className="nx-muted nx-small">No chart rule fits the latest runs yet. The engine relies on the archive and charts.</p>
+          <p className="nx-muted nx-small">{hidePick ? "Trend pick hidden for this skipped round." : "No chart rule fits the latest runs yet. The engine relies on the archive and charts."}</p>
         )}
         {stats.currentRun && (
           <p className="nx-muted nx-small">
@@ -1020,5 +1129,350 @@ function PremiumPanels({ analysis, draws, mode }: { analysis: PremiumAnalysis; d
         <p className="nx-muted nx-small">A = {sideA}, B = {sideB}. Highlighted items match the latest results.</p>
       </details>
     </>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Stages plan                                                         */
+/* ------------------------------------------------------------------ */
+
+function formatRs(value: number) {
+  return Number.isInteger(value)
+    ? value.toLocaleString("en-PK")
+    : value.toLocaleString("en-PK", { minimumFractionDigits: 1, maximumFractionDigits: 2 });
+}
+
+/** The player's stages plan, kept on this device so a refresh doesn't lose it. */
+function useStagePlan(uid: string) {
+  const key = `nxw:stages:${uid}`;
+  const [plan, setPlanState] = useState<StagePlan | null>(null);
+
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(key);
+      setPlanState(raw ? (JSON.parse(raw) as StagePlan) : null);
+    } catch {
+      setPlanState(null);
+    }
+  }, [key]);
+
+  const setPlan = useMemo(
+    () => (next: StagePlan | null) => {
+      setPlanState(next);
+      try {
+        if (next) localStorage.setItem(key, JSON.stringify(next));
+        else localStorage.removeItem(key);
+      } catch {
+        /* storage blocked */
+      }
+    },
+    [key],
+  );
+
+  return [plan, setPlan] as const;
+}
+
+function StagesSetup({
+  premium,
+  periodKey,
+  mode,
+  onCancel,
+  onStart,
+}: {
+  premium: boolean;
+  periodKey: string;
+  mode: SignalMode;
+  onCancel: () => void;
+  onStart: (plan: StagePlan) => void;
+}) {
+  const [amountText, setAmountText] = useState("");
+  const [stages, setStages] = useState<number>(5);
+  const [game, setGame] = useState(periodKey);
+  const [kind, setKind] = useState<SignalMode>(mode);
+  const amount = amountText === "" ? 0 : Number(amountText);
+  const calc = amountText === "" ? null : calcStages(amount, stages);
+  const maxStages = maxStagesFor(amount);
+
+  return (
+    <section className="nx-card nx-stages-setup">
+      <div className="nx-card-head">
+        <span><Layers size={15} /> Stages plan</span>
+        <button type="button" className="nx-link-btn" onClick={onCancel}><ArrowLeft size={13} /> Back to signals</button>
+      </div>
+      <p className="nx-muted nx-stages-intro">
+        Each stage bets double the one before (x → 2x → 4x → 8x …). A win takes you back to stage 1, a loss moves you to the next stage.
+        {premium ? " Premium plans only bet on medium and strong signals — weak rounds show SKIP." : ""}
+      </p>
+
+      <label className="nx-gate-label" htmlFor="stage-amount">Amount you want to use (Rs)</label>
+      <div className="nx-gate-input">
+        <Wallet size={16} />
+        <input
+          id="stage-amount"
+          inputMode="numeric"
+          autoComplete="off"
+          placeholder="e.g. 300"
+          value={amountText}
+          maxLength={9}
+          onChange={(event) => setAmountText(event.target.value.replace(/[^0-9]/g, "").replace(/^0+/, ""))}
+        />
+      </div>
+
+      <span className="nx-gate-label">Number of stages</span>
+      <div className="nx-stage-pick">
+        {STAGE_OPTIONS.map((n) => {
+          const possible = amountText === "" || n <= maxStages;
+          return (
+            <button
+              key={n}
+              type="button"
+              className={`nx-stage-opt${stages === n ? " is-active" : ""}${possible ? "" : " is-off"}`}
+              onClick={() => setStages(n)}
+            >
+              <strong>{n}</strong>
+              <small>min Rs {2 ** n - 1}</small>
+            </button>
+          );
+        })}
+      </div>
+
+      <div className="nx-stage-row">
+        <div>
+          <span className="nx-gate-label">Game</span>
+          <div className="nx-seg">
+            {WINGO_PERIODS.map((item) => (
+              <button key={item.key} type="button" className={game === item.key ? "is-active" : ""} onClick={() => setGame(item.key)}>
+                {item.label}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div>
+          <span className="nx-gate-label">Signal type</span>
+          <div className="nx-seg">
+            <button type="button" className={kind === "color" ? "is-active" : ""} onClick={() => setKind("color")}>Color</button>
+            <button type="button" className={kind === "size" ? "is-active" : ""} onClick={() => setKind("size")}>Big / Small</button>
+          </div>
+        </div>
+      </div>
+
+      {calc && !calc.ok && (
+        <div className="nx-notice" role="alert">
+          <AlertTriangle size={15} />
+          <span>
+            {calc.reason}
+            {calc.maxStages > 0 && (
+              <>
+                {" "}
+                <button type="button" className="nx-inline-btn" onClick={() => setStages(calc.maxStages)}>
+                  Use {calc.maxStages} stage{calc.maxStages === 1 ? "" : "s"}
+                </button>
+              </>
+            )}
+          </span>
+        </div>
+      )}
+
+      {calc?.ok && (
+        <div className="nx-stage-preview">
+          <ol className="nx-ladder">
+            {calc.amounts.map((value, i) => (
+              <li key={i}>
+                <span>Stage {i + 1}</span>
+                <strong>Rs {formatRs(value)}</strong>
+              </li>
+            ))}
+          </ol>
+          <div className="nx-stage-sum">
+            <div><span>Starting bet</span><strong>Rs {formatRs(calc.start)}</strong></div>
+            <div><span>Total for all stages</span><strong>Rs {formatRs(calc.total)}</strong></div>
+            <div><span>Not used</span><strong>Rs {formatRs(calc.unused)}</strong></div>
+          </div>
+          <p className="nx-muted nx-small">Your plan balance starts at Rs {formatRs(amount)} and goes up and down with each win and loss.</p>
+        </div>
+      )}
+
+      <button
+        type="button"
+        className="nx-gate-btn"
+        disabled={!calc?.ok}
+        onClick={() => {
+          const plan = newPlan(amount, stages, game, kind);
+          if (plan) onStart(plan);
+        }}
+      >
+        <Play size={16} /> Start following the stages
+      </button>
+      <p className="nx-gate-foot">Bets here are tracked for you to follow on WinZo VIP — place the same bet there each round.</p>
+    </section>
+  );
+}
+
+function StagesPanel({
+  plan,
+  premium,
+  here,
+  currentIssue,
+  weak,
+  onSetup,
+  onGoToPlan,
+  onCancel,
+  onClose,
+}: {
+  plan: StagePlan | null;
+  premium: boolean;
+  here: boolean;
+  currentIssue: string | null;
+  weak: boolean;
+  onSetup: () => void;
+  onGoToPlan: () => void;
+  onCancel: () => void;
+  onClose: () => void;
+}) {
+  const [confirm, setConfirm] = useState(false);
+  useEffect(() => {
+    if (!confirm) return;
+    const timer = window.setTimeout(() => setConfirm(false), 4000);
+    return () => window.clearTimeout(timer);
+  }, [confirm]);
+
+  if (!plan) {
+    return (
+      <section className="nx-card nx-stages-cta">
+        <div>
+          <strong><Layers size={15} /> Stages plan</strong>
+          <span className="nx-muted">Enter an amount, pick 1–7 stages and follow the signals with automatic doubling.</span>
+        </div>
+        <button type="button" className="nx-refresh" onClick={onSetup}><Play size={14} /> Set up</button>
+      </section>
+    );
+  }
+
+  const profit = Math.round((plan.balance - plan.budget) * 100) / 100;
+  const periodLabel = WINGO_PERIODS.find((item) => item.key === plan.periodKey)?.label ?? plan.periodKey;
+  const kindLabel = plan.mode === "color" ? "Color" : "Big / Small";
+  const ended = plan.status !== "running";
+
+  return (
+    <section className={`nx-card nx-stages${ended ? " is-ended" : ""}`}>
+      <div className="nx-card-head">
+        <span><Layers size={15} /> Stages plan</span>
+        <span className="nx-muted">WinGo {periodLabel} · {kindLabel}</span>
+      </div>
+
+      <div className="nx-bal">
+        <div>
+          <span className="nx-muted">Balance</span>
+          <strong className="nx-bal-amount">Rs {formatRs(plan.balance)}</strong>
+          <span className="nx-muted">Started with Rs {formatRs(plan.budget)}</span>
+        </div>
+        <div className={`nx-pl ${profit >= 0 ? "is-up" : "is-down"}`}>
+          {profit >= 0 ? <TrendingUp size={16} /> : <TrendingDown size={16} />}
+          {profit >= 0 ? "+" : "−"}Rs {formatRs(Math.abs(profit))}
+        </div>
+      </div>
+
+      <ol className="nx-ladder is-live">
+        {plan.amounts.map((value, i) => (
+          <li
+            key={i}
+            className={
+              !ended && i === plan.stage ? "is-now" : i < plan.stage || (plan.status === "busted" && i <= plan.stage) ? "is-lost" : ""
+            }
+          >
+            <span>Stage {i + 1}</span>
+            <strong>Rs {formatRs(value)}</strong>
+          </li>
+        ))}
+      </ol>
+
+      <div className="nx-stat-row">
+        <div className="nx-stat is-win"><span>Wins</span><strong>{plan.wins}</strong></div>
+        <div className="nx-stat is-loss"><span>Losses</span><strong>{plan.losses}</strong></div>
+        <div className="nx-stat"><span>Skipped</span><strong>{plan.skipped}</strong></div>
+      </div>
+
+      {plan.status === "busted" && (
+        <div className="nx-notice"><AlertTriangle size={15} /> All {plan.stages} stages lost in a row — the plan has ended.</div>
+      )}
+      {plan.status === "cancelled" && (
+        <div className="nx-notice is-calm"><Info size={15} /> You cancelled this plan.</div>
+      )}
+      {!ended && !here && (
+        <div className="nx-notice is-calm">
+          <Info size={15} />
+          <span>
+            Your plan follows WinGo {periodLabel} · {kindLabel}.{" "}
+            <button type="button" className="nx-inline-btn" onClick={onGoToPlan}>Go to plan signals</button>
+          </span>
+        </div>
+      )}
+      {!ended && here && (
+        <p className="nx-muted nx-small">
+          {plan.pending
+            ? plan.pending.issueNumber === currentIssue
+              ? `Bet Rs ${formatRs(plan.pending.amount)} on ${plan.pending.pick} this round (stage ${plan.pending.stage}).`
+              : "Waiting for the last round's result…"
+            : weak && premium
+              ? "Weak signal — skipping this round."
+              : `Next bet Rs ${formatRs(plan.amounts[plan.stage] ?? 0)} on the next signal.`}
+        </p>
+      )}
+
+      {plan.bets.length > 0 && (
+        <div className="nx-table-wrap nx-stage-log">
+          <table className="nx-table">
+            <thead>
+              <tr><th>Period</th><th>Stage</th><th>Bet</th><th>Result</th><th>+/−</th></tr>
+            </thead>
+            <tbody>
+              {plan.bets.slice(0, 10).map((bet) => (
+                <tr key={bet.issueNumber} className="nx-row">
+                  <td className="nx-mono">{bet.issueNumber.slice(-6)}</td>
+                  <td className="nx-mono">{bet.stage}</td>
+                  <td>
+                    <span className={`nx-chip ${pickClass(bet.pick)}`}>{bet.pick}</span>{" "}
+                    <span className="nx-mono">Rs {formatRs(bet.amount)}</span>
+                  </td>
+                  <td>
+                    {bet.result && (
+                      <span className="nx-result">
+                        <span className={`nx-mini-ball ${bet.result.number % 2 === 0 ? "is-red" : "is-green"}`}>{bet.result.number}</span>
+                        <span className="nx-result-text">{bet.result.value}</span>
+                      </span>
+                    )}
+                  </td>
+                  <td className={`nx-mono ${bet.result?.won ? "nx-up" : "nx-down"}`}>
+                    {bet.result ? `${bet.result.change >= 0 ? "+" : "−"}${formatRs(Math.abs(bet.result.change))}` : ""}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      <div className="nx-stage-actions">
+        {ended ? (
+          <>
+            <button type="button" className="nx-refresh" onClick={onSetup}><Play size={14} /> New plan</button>
+            <button type="button" className="nx-ghost-btn" onClick={onClose}><X size={14} /> Close</button>
+          </>
+        ) : (
+          <button
+            type="button"
+            className={`nx-ghost-btn is-danger${confirm ? " is-confirm" : ""}`}
+            onClick={() => {
+              if (confirm) {
+                setConfirm(false);
+                onCancel();
+              } else setConfirm(true);
+            }}
+          >
+            <Square size={13} /> {confirm ? "Tap again to cancel the plan" : "Cancel stages"}
+          </button>
+        )}
+      </div>
+    </section>
   );
 }
