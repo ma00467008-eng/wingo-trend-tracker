@@ -370,3 +370,64 @@
 .nx-plan-soon { display: inline-flex; align-items: center; justify-content: center; gap: .4rem; padding: .75rem; border-radius: 12px; border: 1px dashed var(--line); font-weight: 700; font-size: .85rem; }
 .nx-gate-rule { flex-wrap: nowrap; text-align: left; justify-content: flex-start; }
 .nx-gate-rule svg { flex-shrink: 0; }
+
+/* ---------- Premium ---------- */
+.nx-plan.is-premium { cursor: pointer; transition: transform .15s ease; }
+.nx-plan.is-premium:active { transform: scale(.98); }
+.nx-plan-badge.is-vip { color: #1a1408; background: linear-gradient(135deg, #ffe27a, var(--gold)); border-color: transparent; }
+.nx-plan-cta.is-premium { background: linear-gradient(135deg, #2a2210, #120e05); color: var(--gold); border: 1px solid color-mix(in oklab, var(--gold) 70%, transparent); }
+.nx-plan-tag.is-premium { background: linear-gradient(135deg, #ffe27a, var(--gold) 55%, #c98a00); }
+.nx-premium-tag { display: inline-flex; align-items: center; gap: .25rem; padding: .15rem .55rem; border-radius: 999px; font-size: .68rem; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; color: #1a1408; background: linear-gradient(135deg, #ffe27a, var(--gold)); }
+.nx-numbers { display: flex; align-items: center; justify-content: space-between; gap: .75rem; padding: .7rem .85rem; margin-top: .25rem; border-radius: 14px; border: 1px dashed color-mix(in oklab, var(--gold) 45%, transparent); background: color-mix(in oklab, var(--gold) 6%, transparent); }
+.nx-numbers > span { display: inline-flex; align-items: center; gap: .35rem; font-size: .8rem; }
+.nx-numbers-balls { display: flex; gap: .5rem; }
+.nx-ball.is-lg { width: 44px; height: 44px; font-size: 1.2rem; }
+.nx-premium { display: flex; flex-direction: column; gap: .8rem; margin-top: 1rem; }
+.nx-layers { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: .5rem; }
+.nx-layers li { display: flex; align-items: center; justify-content: space-between; gap: .75rem; padding: .6rem .75rem; border-radius: 12px; border: 1px solid var(--line); background: color-mix(in oklab, black 25%, transparent); }
+.nx-layers li > div { display: flex; flex-direction: column; gap: .15rem; min-width: 0; }
+.nx-layers li strong { font-size: .85rem; color: var(--gold); }
+.nx-layers li span:not(.nx-chip) { font-size: .76rem; opacity: .8; }
+.nx-layers li.is-idle { opacity: .55; }
+.nx-road { display: grid; grid-template-columns: repeat(12, 1fr); gap: .3rem; }
+.nx-road-cell { aspect-ratio: 1; display: grid; place-items: center; border-radius: 50%; font-size: .72rem; font-weight: 800; color: #fff; }
+.nx-road-cell.is-red { background: radial-gradient(circle at 35% 30%, #ff8a8a, #d61f2c); }
+.nx-road-cell.is-green { background: radial-gradient(circle at 35% 30%, #7dffa8, #13a650); }
+.nx-road-cell.is-big { background: radial-gradient(circle at 35% 30%, #ffe27a, #d79a00); color: #1a1408; }
+.nx-road-cell.is-small { background: radial-gradient(circle at 35% 30%, #8ec5ff, #2563eb); }
+.nx-rule-hit { display: flex; flex-direction: column; gap: .5rem; padding: .7rem .8rem; border-radius: 12px; border: 1px solid color-mix(in oklab, var(--gold) 55%, transparent); background: color-mix(in oklab, var(--gold) 8%, transparent); }
+.nx-rule-hit > div { display: flex; flex-direction: column; gap: .2rem; }
+.nx-rule-hit strong { color: var(--gold); font-size: .88rem; }
+.nx-rule-hit span { font-size: .78rem; opacity: .9; }
+.nx-small { font-size: .76rem; margin: 0; }
+.nx-dots { display: inline-flex; flex-wrap: wrap; gap: 3px; }
+.nx-dots span { width: 11px; height: 11px; border-radius: 50%; }
+.nx-dots .is-red { background: #e5323e; }
+.nx-dots .is-green { background: #19b35a; }
+.nx-split { display: grid; grid-template-columns: repeat(4, 1fr); gap: .4rem; }
+.nx-split div { display: flex; flex-direction: column; align-items: center; padding: .5rem .2rem; border-radius: 10px; border: 1px solid var(--line); }
+.nx-split span { font-size: .7rem; opacity: .75; }
+.nx-split strong { font-size: .95rem; }
+.nx-split .is-red strong { color: #ff5a64; }
+.nx-split .is-green strong { color: #33d17a; }
+.nx-digits { display: grid; grid-template-columns: repeat(10, 1fr); gap: .25rem; align-items: end; }
+.nx-digit { display: flex; flex-direction: column; align-items: center; gap: .25rem; }
+.nx-digit-bar { width: 70%; height: 56px; display: flex; align-items: flex-end; border-radius: 6px; background: color-mix(in oklab, black 35%, transparent); overflow: hidden; }
+.nx-digit-bar span { width: 100%; background: linear-gradient(to top, #c98a00, #ffe27a); border-radius: 6px 6px 0 0; }
+.nx-digit small { font-size: .62rem; opacity: .7; }
+.nx-hotcold { display: flex; justify-content: space-between; gap: .5rem; font-size: .78rem; }
+.nx-hotcold span { display: inline-flex; align-items: center; gap: .3rem; }
+.nx-library summary { display: flex; flex-direction: column; gap: .2rem; cursor: pointer; list-style: none; }
+.nx-library summary::-webkit-details-marker { display: none; }
+.nx-library summary > span:first-child { display: inline-flex; align-items: center; gap: .4rem; font-weight: 700; color: var(--gold); }
+.nx-library summary > span:last-child { font-size: .74rem; }
+.nx-rule-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: .4rem; }
+.nx-rule-list li { display: flex; flex-direction: column; gap: .3rem; padding: .5rem .6rem; border-radius: 10px; border: 1px solid var(--line); }
+.nx-rule-list li.is-active { border-color: var(--gold); background: color-mix(in oklab, var(--gold) 10%, transparent); }
+.nx-rule-name { font-size: .76rem; font-weight: 600; }
+.nx-pattern-chips { display: flex; flex-wrap: wrap; gap: .35rem; }
+.nx-pattern-chips span { padding: .2rem .55rem; border-radius: 999px; font-size: .7rem; border: 1px solid var(--line); }
+.nx-pattern-chips span.is-active { color: #1a1408; background: var(--gold); border-color: transparent; font-weight: 700; }
+.nx-num-pick { font-family: ui-monospace, monospace; font-size: .8rem; padding: .1rem .4rem; border-radius: 6px; border: 1px solid var(--line); white-space: nowrap; }
+.nx-num-pick.is-hit { color: #1a1408; background: var(--gold); border-color: transparent; font-weight: 800; }
+.nx-layers li .nx-chip { flex-shrink: 0; }
