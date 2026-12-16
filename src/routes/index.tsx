@@ -193,7 +193,7 @@ function PlanScreen({ onBasic }: { onBasic: () => void }) {
           <h1 className="nx-title">
             Nobita <span>X</span> WinGo Hack
           </h1>
-          <p className="nx-lead">Choose your plan to get started.</p>
+          <p className="nx-lead">Choose the plan that fits how you play.</p>
 
           <button type="button" className="nx-plan is-basic" onClick={onBasic}>
             <div className="nx-plan-head">
@@ -205,9 +205,12 @@ function PlanScreen({ onBasic }: { onBasic: () => void }) {
               <span className="nx-plan-badge is-live">Available</span>
             </div>
             <ul className="nx-plan-list">
-              <li><Check size={14} /> Live Color and Big/Small signals</li>
-              <li><Check size={14} /> Win history and win rate</li>
-              <li><Check size={14} /> Needs Rs 300 deposited on WinZo VIP today</li>
+              <li><Check size={14} /> Red / Green colour signals</li>
+              <li><Check size={14} /> Big / Small signals</li>
+              <li><Check size={14} /> Recent-trend analysis</li>
+              <li><Check size={14} /> Live signal strength meter</li>
+              <li><Check size={14} /> Session win history and win rate</li>
+              <li className="is-req"><Wallet size={14} /> Rs 300 deposited on WinZo VIP today</li>
             </ul>
             <span className="nx-gate-btn nx-plan-cta"><Zap size={16} /> Choose Basic</span>
           </button>
@@ -223,7 +226,12 @@ function PlanScreen({ onBasic }: { onBasic: () => void }) {
             </div>
             <ul className="nx-plan-list">
               <li><Check size={14} /> Everything in Basic</li>
-              <li><Check size={14} /> Needs Rs 5,000 deposited on WinZo VIP</li>
+              <li><Check size={14} /> Number signals (0–9)</li>
+              <li><Check size={14} /> Full trend memory across all past rounds</li>
+              <li><Check size={14} /> Complete past-trend access and deep analysis</li>
+              <li><Check size={14} /> Advanced pattern engine with streak detection</li>
+              <li><Check size={14} /> Priority VIP support</li>
+              <li className="is-req"><Wallet size={14} /> Rs 5,000 deposited on WinZo VIP</li>
             </ul>
             <span className="nx-plan-soon"><Lock size={14} /> Coming soon</span>
           </div>
