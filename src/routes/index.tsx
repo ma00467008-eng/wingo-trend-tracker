@@ -626,14 +626,20 @@ function SignalsView({
   const roundAgree = lockedNow?.agree ?? analysis?.agree ?? 0;
   // Premium players following a plan skip signals below 50% (1 of 5 checks).
   // 50/50 signals (2 of 5) are still shown and bet on, with a warning.
-  const weakForPlan = following && premium && !skip && lockedNow !== undefined && roundAgree < 2;
+  // On the last stage (or a 1-stage plan) a loss ends the plan, so only sure shots
+  // with 4 or 5 checks pointing the same way are bet on; everything else is skipped.
+  const lastStage = Boolean(stagePlan && stagePlan.stage >= stagePlan.stages - 1);
+  const minAgree = lastStage ? 4 : 2;
+  const betPlacedNow = stagePlan?.pending?.issueNumber === currentIssue;
+  const weakForPlan =
+    following && premium && !skip && !betPlacedNow && lockedNow !== undefined && roundAgree < minAgree;
   const hideSignal = weakForPlan;
 
   useEffect(() => {
     if (!stagePlan || stagePlan.status !== "running" || !following || !currentIssue || stagePlan.pending) return;
     if (stagePlan.bets.some((bet) => bet.issueNumber === currentIssue)) return;
     if (remaining !== null && remaining <= 3) return; // too late for this round, wait for the next one
-    if (skip || (premium && lockedNow && (lockedNow.agree ?? 0) < 2)) {
+    if (skip || (premium && lockedNow && (lockedNow.agree ?? 0) < minAgree)) {
       if (stagePlan.lastSkipIssue !== currentIssue) {
         setStagePlan({ ...stagePlan, skipped: stagePlan.skipped + 1, lastSkipIssue: currentIssue });
       }
@@ -642,7 +648,7 @@ function SignalsView({
     if (!lockedNow) return;
     const next = placeBet(stagePlan, currentIssue, lockedNow.pick);
     if (next !== stagePlan) setStagePlan(next);
-  }, [stagePlan, following, currentIssue, remaining, skip, premium, lockedNow, setStagePlan]);
+  }, [stagePlan, following, currentIssue, remaining, skip, premium, lockedNow, minAgree, setStagePlan]);
 
   useEffect(() => {
     if (!stagePlan?.pending || stagePlan.periodKey !== period.key) return;
@@ -756,6 +762,7 @@ function SignalsView({
           here={Boolean(following)}
           currentIssue={currentIssue}
           weak={weakForPlan}
+          lastStage={lastStage}
           onSetup={() => setView("stages")}
           onGoToPlan={goToPlan}
           onCancel={() => stagePlan && setStagePlan({ ...stagePlan, pending: null, status: "cancelled" })}
@@ -786,7 +793,9 @@ function SignalsView({
             </div>
             {hideSignal && (
               <p className="nx-confirm is-skip">
-                Skip this round — the win chance is below 50% ({roundAgree} of 5 checks). Your stages plan skips these rounds, so the stage stays the same.
+                {lastStage
+                  ? `Skip this round — only ${roundAgree} of 5 checks agree. ${stagePlan && stagePlan.stages === 1 ? "Your plan has 1 stage" : "You're on the last stage"}, so a loss would end the plan. Waiting for a sure shot with 4 or 5 checks pointing the same way.`
+                  : `Skip this round — the win chance is below 50% (${roundAgree} of 5 checks). Your stages plan skips these rounds, so the stage stays the same.`}
               </p>
             )}
             {analysis && !hideSignal && (skip || lockedNow) && (
@@ -1057,7 +1066,7 @@ function PremiumPanels({ analysis, draws, mode, hidePick = false }: { analysis: 
           <span className="nx-premium-tag"><Crown size={11} /> Premium</span>
         </div>
         {hidePick ? (
-          <p className="nx-muted nx-small">Below-50% round — the checks are hidden while your stages plan skips it. They come back on the next 50/50 or stronger signal.</p>
+          <p className="nx-muted nx-small">Skipped round — the checks are hidden while your stages plan skips it. They come back on the next signal your plan bets on.</p>
         ) : (
         <ul className="nx-layers">
           {layers.map((layer) => (
@@ -1236,7 +1245,7 @@ function StagesSetup({
       </div>
       <p className="nx-muted nx-stages-intro">
         Each stage bets double the one before (x → 2x → 4x → 8x …). A win takes you back to stage 1, a loss moves you to the next stage.
-        {premium ? " Premium plans bet on 50/50 and stronger signals (50/50 ones show a warning) — rounds below 50% show SKIP." : ""}
+        {premium ? " Premium plans bet on 50/50 and stronger signals (50/50 ones show a warning) — rounds below 50% show SKIP. On the last stage, or with a 1-stage plan, only sure shots with 4–5 matching checks are bet on." : ""}
       </p>
 
       <label className="nx-gate-label" htmlFor="stage-amount">Amount you want to use (Rs)</label>
@@ -1349,6 +1358,7 @@ function StagesPanel({
   here,
   currentIssue,
   weak,
+  lastStage,
   onSetup,
   onGoToPlan,
   onCancel,
@@ -1359,6 +1369,7 @@ function StagesPanel({
   here: boolean;
   currentIssue: string | null;
   weak: boolean;
+  lastStage: boolean;
   onSetup: () => void;
   onGoToPlan: () => void;
   onCancel: () => void;
@@ -1449,7 +1460,9 @@ function StagesPanel({
               ? `Bet Rs ${formatRs(plan.pending.amount)} on ${plan.pending.pick} this round (stage ${plan.pending.stage}).`
               : "Waiting for the last round's result…"
             : weak && premium
-              ? "Below 50% chance — skipping this round."
+              ? lastStage
+                ? "Last stage — waiting for a sure shot (4–5 matching checks). Skipping this round."
+                : "Below 50% chance — skipping this round."
               : `Next bet Rs ${formatRs(plan.amounts[plan.stage] ?? 0)} on the next signal.`}
         </p>
       )}
