@@ -4,6 +4,7 @@ import { getWingoColor, type WingoDraw } from "./wingo";
 /** How many past results Premium keeps and analyses per round length. */
 export const ARCHIVE_LIMIT = 500;
 
+
 /* ------------------------------------------------------------------ */
 /* Trend library: the 25 colour / Big-Small rules, stored as run lengths */
 /* ------------------------------------------------------------------ */
@@ -221,6 +222,13 @@ export type ArchiveStats = {
 
 export type PremiumAnalysis = {
   pick: { value: string; strength: number } | null;
+  /** True when the checks disagree or are too weak: Premium skips this round. */
+  skip: boolean;
+  skipReason: string | null;
+  /** Only one check backs the signal: shown with a high-risk warning. */
+  risky: boolean;
+  agree: number;
+  against: number;
   numbers: number[];
   layers: Layer[];
   rule: RuleMatch | null;
@@ -388,9 +396,22 @@ export function analysePremium(allDraws: WingoDraw[], mode: SignalMode): Premium
     .map((s, digit) => ({ digit, s }))
     .filter((x) => fits(x.digit))
     .sort((x, y) => y.s - x.s || x.digit - y.digit);
-  const numberPicks = draws.length < 3 ? [] : ranked.slice(0, 2).map((x) => x.digit);
+  // Strength follows how many of the 5 checks agree with the signal.
+  const voting = layers.filter((l) => l.value && l.weight > 0);
+  const agree = pick ? voting.filter((l) => l.value === pick.value).length : 0;
+  const against = pick ? voting.filter((l) => l.value !== pick.value).length : 0;
+  const margin = total === 0 ? 0 : (first.s - second.s) / total;
+  const BANDS: Record<number, [number, number]> = { 5: [88, 95], 4: [75, 87], 3: [60, 65], 2: [50, 55], 1: [40, 45] };
+  const band = BANDS[Math.min(5, agree)];
+  if (pick && band) pick.strength = Math.round(band[0] + Math.min(1, Math.max(0, margin)) * (band[1] - band[0]));
+  let skipReason: string | null = null;
+  if (!pick) skipReason = "Waiting for more results";
+  else if (agree === 0) skipReason = "None of the checks point a clear way";
+  const skip = skipReason !== null;
+  const risky = !skip && agree === 1;
+  const numberPicks = draws.length < 3 || skip ? [] : ranked.slice(0, 2).map((x) => x.digit);
 
-  return { pick, numbers: numberPicks, layers, rule, history, patterns, stats };
+  return { pick, skip, skipReason, risky, agree, against, numbers: numberPicks, layers, rule, history, patterns, stats };
 }
 
 export const PATTERN_LIBRARY = [
