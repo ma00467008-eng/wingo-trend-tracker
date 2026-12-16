@@ -24,12 +24,18 @@ describe("premium engine", () => {
   });
   it("gives a pick, strength in range and two numbers on random data", () => {
     const nums = Array.from({ length: 500 }, (_, i) => (i * 7919 + 13) % 10);
-    const a = analysePremium(fromNumbers(nums), "size");
+    const draws = fromNumbers(nums);
+    const a = analysePremium(draws, "size");
+    const color = analysePremium(draws, "color");
     expect(a.pick).not.toBeNull();
     expect(a.pick!.strength).toBeGreaterThanOrEqual(55);
     expect(a.pick!.strength).toBeLessThanOrEqual(85);
     expect(a.numbers).toHaveLength(2);
+    expect(color.numbers).toEqual(a.numbers);
     expect(new Set(a.numbers).size).toBe(2);
-    for (const n of a.numbers) expect(n >= 5 ? "Big" : "Small").toBe(a.pick!.value);
+    for (const n of a.numbers) {
+      expect(n >= 5 ? "Big" : "Small").toBe(a.pick!.value);
+      expect(n % 2 === 0 ? "Red" : "Green").toBe(color.pick!.value);
+    }
   });
 });

@@ -237,6 +237,11 @@ export type PremiumAnalysis = {
   stats: ArchiveStats;
 };
 
+type ModePremiumAnalysis = PremiumAnalysis & {
+  categoryScores: Record<string, number>;
+  digitScores: number[];
+};
+
 export function archiveStats(draws: WingoDraw[], mode: SignalMode): ArchiveStats {
   const digits = Array.from({ length: 10 }, () => 0);
   let big = 0;
@@ -269,8 +274,8 @@ export function archiveStats(draws: WingoDraw[], mode: SignalMode): ArchiveStats
   };
 }
 
-/** Premium signal for the round after `draws` (newest first, up to 500). */
-export function analysePremium(allDraws: WingoDraw[], mode: SignalMode): PremiumAnalysis {
+/** Premium signal for one category, before the shared exact-number ranking. */
+function analysePremiumMode(allDraws: WingoDraw[], mode: SignalMode): ModePremiumAnalysis {
   const draws = allDraws.slice(0, ARCHIVE_LIMIT);
   const domain = mode === "color" ? ["Red", "Green"] : ["Big", "Small"];
   const values = draws.map((draw) => valueOf(draw, mode));
@@ -411,7 +416,56 @@ export function analysePremium(allDraws: WingoDraw[], mode: SignalMode): Premium
   const risky = !skip && agree === 1;
   const numberPicks = draws.length < 3 || skip ? [] : ranked.slice(0, 2).map((x) => x.digit);
 
-  return { pick, skip, skipReason, risky, agree, against, numbers: numberPicks, layers, rule, history, patterns, stats };
+  return {
+    pick,
+    skip,
+    skipReason,
+    risky,
+    agree,
+    against,
+    numbers: numberPicks,
+    layers,
+    rule,
+    history,
+    patterns,
+    stats,
+    categoryScores: score,
+    digitScores: digitScore,
+  };
+}
+
+/**
+ * Premium signal for the round after `draws` (newest first, up to 500).
+ * Exact-number picks are ranked once from both category analyses, so the same
+ * numbers are shown in Color and Big/Small and agree with both category picks.
+ */
+export function analysePremium(allDraws: WingoDraw[], mode: SignalMode): PremiumAnalysis {
+  const draws = allDraws.slice(0, ARCHIVE_LIMIT);
+  const color = analysePremiumMode(draws, "color");
+  const size = analysePremiumMode(draws, "size");
+  const selected = mode === "color" ? color : size;
+  const colorOf = (digit: number) => (digit % 2 === 0 ? "Red" : "Green");
+
+  const ranked = Array.from({ length: 10 }, (_, digit) => {
+    const colorValue = colorOf(digit);
+    const sizeValue = sizeOf(digit);
+    const digitScore = ((color.digitScores[digit] ?? 0) + (size.digitScores[digit] ?? 0)) / 2;
+    const categoryScore = (color.categoryScores[colorValue] ?? 0) + (size.categoryScores[sizeValue] ?? 0);
+    return { digit, score: digitScore + categoryScore };
+  })
+    .filter(({ digit }) => {
+      const colorMatches = !color.pick || colorOf(digit) === color.pick.value;
+      const sizeMatches = !size.pick || sizeOf(digit) === size.pick.value;
+      return colorMatches && sizeMatches;
+    })
+    .sort((a, b) => b.score - a.score || a.digit - b.digit);
+
+  const numbers =
+    draws.length < 3 || color.skip || size.skip
+      ? []
+      : ranked.slice(0, 2).map(({ digit }) => digit);
+
+  return { ...selected, numbers };
 }
 
 export const PATTERN_LIBRARY = [

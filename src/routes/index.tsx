@@ -103,6 +103,7 @@ function useSessionSignals(
   agree?: number,
 ) {
   const [locked, setLocked] = useState<Record<string, LockedSignal>>({});
+  const [lockedNumbers, setLockedNumbers] = useState<Record<string, number[]>>({});
   const prefix = `${gameCode}:${mode}:`;
 
   useEffect(() => {
@@ -125,12 +126,21 @@ function useSessionSignals(
     );
   }, [prefix, currentIssue, pick, numbers, agree]);
 
+  useEffect(() => {
+    if (!currentIssue || !pick || !numbers || numbers.length === 0) return;
+    const key = `${gameCode}:${currentIssue}`;
+    setLockedNumbers((prev) => (prev[key] ? prev : { ...prev, [key]: numbers }));
+  }, [gameCode, currentIssue, pick, numbers]);
+
   return useMemo(
     () =>
       Object.entries(locked)
         .filter(([key]) => key.startsWith(prefix))
-        .map(([, value]) => value),
-    [locked, prefix],
+        .map(([, value]) => {
+          const shared = lockedNumbers[`${gameCode}:${value.issueNumber}`];
+          return shared ? { ...value, numbers: shared } : value;
+        }),
+    [locked, prefix, lockedNumbers, gameCode],
   );
 }
 
@@ -674,10 +684,10 @@ function SignalsView({
             )}
             {analysis && (
               <div className="nx-numbers">
-                <span className="nx-muted"><Sparkles size={13} /> Number signal</span>
+                <span className="nx-muted"><Sparkles size={13} /> Shared number signal</span>
                 <div className="nx-numbers-balls">
                   {analysis.numbers.length === 0 ? (
-                    <span className="nx-muted">{skip ? "Skipped" : "Waiting…"}</span>
+                    <span className="nx-muted">{draws.length < 3 ? "Waiting for results…" : skip ? "Skipped" : "No clear shared pick"}</span>
                   ) : (
                     analysis.numbers.map((n) => (
                       <span key={n} className={`nx-ball is-lg ${n % 2 === 0 ? "is-red" : "is-green"}${n === 0 || n === 5 ? " has-violet" : ""}`}>{n}</span>
