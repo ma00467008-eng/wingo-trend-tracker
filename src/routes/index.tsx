@@ -1,10 +1,17 @@
 import { queryOptions, useQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
-import { ArrowLeft, Check, Crown, ExternalLink, Lock, Flame, History, Info, KeyRound, Loader2, LogOut, RefreshCw, ShieldCheck, Target, Trophy, UserPlus, Wallet, X, Zap } from "lucide-react";
+import { ArrowLeft, BarChart3, Brain, Check, Crown, Database, Layers, Sparkles, ExternalLink, Lock, Flame, History, Info, KeyRound, Loader2, LogOut, RefreshCw, ShieldCheck, Target, Trophy, UserPlus, Wallet, X, Zap } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { z } from "zod";
 
 import { getWingoFeed, verifyAccess } from "@/lib/wingo.functions";
+import {
+  analysePremium,
+  ARCHIVE_LIMIT,
+  PATTERN_LIBRARY,
+  TREND_RULES,
+  type PremiumAnalysis,
+} from "@/lib/premium";
 import {
   makePick,
   mergeDraws,
@@ -21,10 +28,13 @@ import {
 } from "@/lib/wingo";
 import type { WingoFeedResult } from "@/lib/wingo.server";
 
-const feedQueryOptions = (gameCode: WingoGameCode, uid: string) =>
+type Plan = "basic" | "premium";
+const PLAN_DEPOSIT: Record<Plan, string> = { basic: "Rs 300", premium: "Rs 5,000" };
+
+const feedQueryOptions = (gameCode: WingoGameCode, uid: string, plan: Plan) =>
   queryOptions({
-    queryKey: ["wingo-feed", gameCode, uid],
-    queryFn: () => getWingoFeed({ data: { gameCode, uid } }),
+    queryKey: ["wingo-feed", gameCode, uid, plan],
+    queryFn: () => getWingoFeed({ data: { gameCode, uid, plan } }),
     staleTime: 4_000,
     refetchInterval: 5_000,
     refetchIntervalInBackground: false,
@@ -55,7 +65,7 @@ export const Route = createFileRoute("/")({
 
 const HISTORY_ROWS = 10;
 
-function useStoredDraws(gameCode: WingoGameCode, fresh: WingoDraw[]) {
+function useStoredDraws(gameCode: WingoGameCode, fresh: WingoDraw[], archive: WingoDraw[] = []) {
   const key = `nxw:draws:${gameCode}`;
   const [draws, setDraws] = useState<WingoDraw[]>(fresh);
 
@@ -66,19 +76,19 @@ function useStoredDraws(gameCode: WingoGameCode, fresh: WingoDraw[]) {
     } catch {
       saved = [];
     }
-    const merged = mergeDraws(saved, fresh);
+    const merged = mergeDraws(mergeDraws(saved, archive), fresh);
     setDraws(merged);
     try {
       localStorage.setItem(key, JSON.stringify(merged));
     } catch {
       /* storage full or blocked */
     }
-  }, [key, fresh]);
+  }, [key, fresh, archive]);
 
   return draws;
 }
 
-type LockedSignal = { issueNumber: string; pick: string; strength: number; seenAt: number };
+type LockedSignal = { issueNumber: string; pick: string; strength: number; numbers?: number[]; seenAt: number };
 
 /**
  * Remembers the signal shown for each round while the page is open. Nothing is saved,
@@ -89,6 +99,7 @@ function useSessionSignals(
   mode: SignalMode,
   currentIssue: string | null,
   pick: { value: string; strength: number } | null,
+  numbers?: number[],
 ) {
   const [locked, setLocked] = useState<Record<string, LockedSignal>>({});
   const prefix = `${gameCode}:${mode}:`;
@@ -105,11 +116,12 @@ function useSessionSignals(
               issueNumber: currentIssue,
               pick: pick.value,
               strength: pick.strength,
+              ...(numbers && numbers.length > 0 ? { numbers } : {}),
               seenAt: Date.now(),
             },
           },
     );
-  }, [prefix, currentIssue, pick]);
+  }, [prefix, currentIssue, pick, numbers]);
 
   return useMemo(
     () =>
@@ -121,6 +133,7 @@ function useSessionSignals(
 }
 
 const UID_KEY = "nxw:uid";
+const PLAN_KEY = "nxw:plan";
 const WINZO_REGISTER_URL = "https://winzovip11.lovable.app/#/register?invitationCode=10772401526";
 const WINZO_HOME_URL = "https://winzovip11.lovable.app/";
 type AccessStatus = Awaited<ReturnType<typeof verifyAccess>>["status"];
@@ -145,26 +158,30 @@ function accessNotice(status: AccessStatus | "invalid" | null, uid?: string): Ga
 function AccessGate() {
   const [uid, setUid] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
-  const [plan, setPlan] = useState<"basic" | null>(null);
+  const [plan, setPlan] = useState<Plan | null>(null);
   const [notice, setNotice] = useState<GateNotice | null>(null);
+  const [chooser, setChooser] = useState(true);
 
   useEffect(() => {
     setUid(localStorage.getItem(UID_KEY));
+    setPlan(localStorage.getItem(PLAN_KEY) === "premium" ? "premium" : "basic");
     setReady(true);
   }, []);
 
   if (!ready) return <main className="nx-shell" />;
   if (!uid) {
-    if (!plan && !notice) return <PlanScreen onBasic={() => setPlan("basic")} />;
+    if (!plan || chooser) return <PlanScreen onChoose={(next) => { setPlan(next); setChooser(false); }} />;
     return (
       <AccessScreen
+        plan={plan}
         notice={notice}
         onBack={() => {
           setNotice(null);
-          setPlan(null);
+          setChooser(true);
         }}
         onGranted={(value) => {
           localStorage.setItem(UID_KEY, value);
+          localStorage.setItem(PLAN_KEY, plan);
           setNotice(null);
           setUid(value);
         }}
@@ -174,17 +191,18 @@ function AccessGate() {
   return (
     <Dashboard
       uid={uid}
+      plan={plan ?? "basic"}
       onLocked={(next) => {
         localStorage.removeItem(UID_KEY);
         setNotice(next);
-        setPlan(next ? "basic" : null);
+        setChooser(!next);
         setUid(null);
       }}
     />
   );
 }
 
-function PlanScreen({ onBasic }: { onBasic: () => void }) {
+function PlanScreen({ onChoose }: { onChoose: (plan: Plan) => void }) {
   return (
     <main className="nx-shell">
       <div className="nx-wrap nx-gate-wrap">
@@ -195,7 +213,7 @@ function PlanScreen({ onBasic }: { onBasic: () => void }) {
           </h1>
           <p className="nx-lead">Choose the plan that fits how you play.</p>
 
-          <button type="button" className="nx-plan is-basic" onClick={onBasic}>
+          <button type="button" className="nx-plan is-basic" onClick={() => onChoose("basic")}>
             <div className="nx-plan-head">
               <span className="nx-plan-icon"><Zap size={20} /></span>
               <div>
@@ -215,14 +233,14 @@ function PlanScreen({ onBasic }: { onBasic: () => void }) {
             <span className="nx-gate-btn nx-plan-cta"><Zap size={16} /> Choose Basic</span>
           </button>
 
-          <div className="nx-plan is-premium" aria-disabled="true">
+          <button type="button" className="nx-plan is-premium" onClick={() => onChoose("premium")}>
             <div className="nx-plan-head">
               <span className="nx-plan-icon"><Crown size={20} /></span>
               <div>
                 <div className="nx-plan-name">Premium</div>
-                <div className="nx-plan-price">Rs 5,000 deposit</div>
+                <div className="nx-plan-price">Rs 5,000 deposit today</div>
               </div>
-              <span className="nx-plan-badge">Coming soon</span>
+              <span className="nx-plan-badge is-vip">VIP</span>
             </div>
             <ul className="nx-plan-list">
               <li><Check size={14} /> Everything in Basic</li>
@@ -231,10 +249,10 @@ function PlanScreen({ onBasic }: { onBasic: () => void }) {
               <li><Check size={14} /> Complete past-trend access and deep analysis</li>
               <li><Check size={14} /> Advanced pattern engine with streak detection</li>
               <li><Check size={14} /> Priority VIP support</li>
-              <li className="is-req"><Wallet size={14} /> Rs 5,000 deposited on WinZo VIP</li>
+              <li className="is-req"><Wallet size={14} /> Rs 5,000 deposited on WinZo VIP today</li>
             </ul>
-            <span className="nx-plan-soon"><Lock size={14} /> Coming soon</span>
-          </div>
+            <span className="nx-gate-btn nx-plan-cta is-premium"><Crown size={16} /> Choose Premium</span>
+          </button>
 
           <p className="nx-gate-foot">Access resets every day at midnight (Pakistan time).</p>
         </div>
@@ -246,9 +264,11 @@ function PlanScreen({ onBasic }: { onBasic: () => void }) {
 function AccessPopup({
   reason,
   uid,
+  plan,
   onClose,
 }: {
   reason: "not_found" | "no_deposit";
+  plan: Plan;
   uid?: string | undefined;
   onClose: () => void;
 }) {
@@ -274,7 +294,7 @@ function AccessPopup({
           ) : (
             <>
               Your account{uid ? <> <strong>{uid}</strong></> : null} is ready, but it hasn't deposited
-              <strong> Rs 300</strong> on WinZo VIP today yet. Approved deposits only count once
+              <strong> {PLAN_DEPOSIT[plan]}</strong> on WinZo VIP today yet. Approved deposits only count once
               confirmed.
             </>
           )}
@@ -286,14 +306,14 @@ function AccessPopup({
           </li>
           )}
           <li>
-            <span>{notFound ? 2 : 1}</span> <div>Deposit at least <strong>Rs 300</strong> today and wait
+            <span>{notFound ? 2 : 1}</span> <div>Deposit at least <strong>{PLAN_DEPOSIT[plan]}</strong> today and wait
             for it to be approved.</div>
           </li>
           <li>
             <span>{notFound ? 3 : 2}</span> <div>Open your WinZo VIP profile and copy your <strong>UID</strong>.</div>
           </li>
           <li>
-            <span>{notFound ? 4 : 3}</span> <div>Come back here, paste your UID and tap <strong>Unlock hack</strong>.</div>
+            <span>{notFound ? 4 : 3}</span> <div>Come back here, paste your UID and tap <strong>{plan === "premium" ? "Unlock Premium" : "Unlock hack"}</strong>.</div>
           </li>
         </ol>
         <a
@@ -315,10 +335,12 @@ function AccessPopup({
 }
 
 function AccessScreen({
+  plan,
   notice,
   onBack,
   onGranted,
 }: {
+  plan: Plan;
   notice: GateNotice | null;
   onBack: () => void;
   onGranted: (uid: string) => void;
@@ -346,7 +368,7 @@ function AccessScreen({
     setBusy(true);
     setError(null);
     try {
-      const result = await verifyAccess({ data: { uid } });
+      const result = await verifyAccess({ data: { uid, plan } });
       if (result.status === "granted") onGranted(uid);
       else show(accessNotice(result.status, uid));
     } catch {
@@ -363,7 +385,11 @@ function AccessScreen({
           <button type="button" className="nx-gate-back" onClick={onBack}>
             <ArrowLeft size={14} /> Plans
           </button>
-          <span className="nx-plan-tag"><Zap size={12} /> Basic plan</span>
+          {plan === "premium" ? (
+            <span className="nx-plan-tag is-premium"><Crown size={12} /> Premium plan</span>
+          ) : (
+            <span className="nx-plan-tag"><Zap size={12} /> Basic plan</span>
+          )}
           <img src="/nobita-avatar.jpg" alt="Nobita logo" className="nx-gate-avatar" />
           <h1 className="nx-title">
             Nobita <span>X</span> WinGo Hack
@@ -371,7 +397,7 @@ function AccessScreen({
           <p className="nx-lead">Enter your WinZo VIP UID to unlock today's signals.</p>
           <div className="nx-gate-rule">
             <ShieldCheck size={16} />
-            <span>Needs an approved deposit of at least <strong>Rs 300 today</strong> on your WinZo VIP account.</span>
+            <span>Needs an approved deposit of at least <strong>{PLAN_DEPOSIT[plan]} today</strong> on your WinZo VIP account.</span>
           </div>
           <label className="nx-gate-label" htmlFor="uid">WinZo VIP UID</label>
           <div className={`nx-gate-input${error ? " has-error" : ""}`}>
@@ -396,7 +422,7 @@ function AccessScreen({
           )}
           <button type="submit" className="nx-gate-btn" disabled={busy || value.length === 0}>
             {busy ? <Loader2 size={16} className="animate-spin" /> : <Zap size={16} />}
-            {busy ? "Checking your account…" : "Unlock hack"}
+            {busy ? "Checking your account…" : plan === "premium" ? "Unlock Premium" : "Unlock hack"}
           </button>
           <div className="nx-gate-register">
             <span>Don't have a WinZo VIP account yet?</span>
@@ -407,15 +433,15 @@ function AccessScreen({
           <p className="nx-gate-foot">Access resets every day at midnight (Pakistan time).</p>
         </form>
       </div>
-      {popup && <AccessPopup reason={popup.reason} uid={popup.uid} onClose={() => setPopup(null)} />}
+      {popup && <AccessPopup reason={popup.reason} uid={popup.uid} plan={plan} onClose={() => setPopup(null)} />}
     </main>
   );
 }
 
-function Dashboard({ uid, onLocked }: { uid: string; onLocked: (notice: GateNotice | null) => void }) {
+function Dashboard({ uid, plan, onLocked }: { uid: string; plan: Plan; onLocked: (notice: GateNotice | null) => void }) {
   const { period: rawPeriod, mode } = Route.useSearch();
   const period = getWingoPeriod(rawPeriod);
-  const query = useQuery(feedQueryOptions(period.code, uid));
+  const query = useQuery(feedQueryOptions(period.code, uid, plan));
   const result = query.data;
 
   useEffect(() => {
@@ -446,7 +472,9 @@ function Dashboard({ uid, onLocked }: { uid: string; onLocked: (notice: GateNoti
   return (
     <SignalsView
       uid={uid}
+      plan={plan}
       data={result.feed}
+      archive={result.archive}
       isFetching={query.isFetching}
       refetch={() => void query.refetch()}
       onLogout={() => onLocked(null)}
@@ -458,7 +486,9 @@ function Dashboard({ uid, onLocked }: { uid: string; onLocked: (notice: GateNoti
 
 function SignalsView({
   uid,
+  plan,
   data,
+  archive,
   isFetching,
   refetch,
   onLogout,
@@ -466,7 +496,9 @@ function SignalsView({
   mode,
 }: {
   uid: string;
+  plan: Plan;
   data: WingoFeedResult;
+  archive: WingoDraw[];
   isFetching: boolean;
   refetch: () => void;
   onLogout: () => void;
@@ -474,7 +506,8 @@ function SignalsView({
   mode: SignalMode;
 }) {
   const navigate = Route.useNavigate();
-  const draws = useStoredDraws(period.code, data.draws);
+  const premium = plan === "premium";
+  const draws = useStoredDraws(period.code, data.draws, archive);
   const [now, setNow] = useState<number | null>(null);
 
   useEffect(() => {
@@ -488,9 +521,16 @@ function SignalsView({
       ? null
       : Math.max(0, Math.ceil((data.closesAt - now) / 1000));
 
-  const pick = useMemo(() => makePick(draws, mode), [draws, mode]);
-  const shown = useSessionSignals(period.code, mode, data.currentIssue, pick);
-  const records = useMemo<SignalRecord[]>(() => {
+  const analysis = useMemo<PremiumAnalysis | null>(
+    () => (premium ? analysePremium(draws, mode) : null),
+    [premium, draws, mode],
+  );
+  const pick = useMemo(
+    () => (analysis ? analysis.pick : makePick(draws, mode)),
+    [analysis, draws, mode],
+  );
+  const shown = useSessionSignals(period.code, mode, data.currentIssue, pick, analysis?.numbers);
+  const records = useMemo<ViewRecord[]>(() => {
     const byIssue = new Map(draws.map((draw) => [draw.issueNumber, draw]));
     return shown
       .flatMap((signal) => {
@@ -505,6 +545,7 @@ function SignalsView({
             resultNumber: draw.number,
             resultValue: actual,
             won: signal.pick === actual,
+            ...(signal.numbers ? { numbers: signal.numbers, numberHit: signal.numbers.includes(draw.number) } : {}),
           },
         ];
       })
@@ -526,7 +567,7 @@ function SignalsView({
               <span className="nx-brand-name">
                 NOBITA <span className="nx-x">X</span> WINGO
               </span>
-              <span className="nx-brand-sub">HACK</span>
+              <span className="nx-brand-sub">{premium ? "PREMIUM" : "HACK"}</span>
             </div>
           </div>
           <div className="nx-top-right">
@@ -543,7 +584,7 @@ function SignalsView({
         <section className="nx-hero">
           <img src="/nobita-logo.jpg" alt="Head Nobita — Trade like a king" className="nx-hero-img" />
           <div className="nx-hero-copy">
-            <span className="nx-eyebrow"><Crown size={14} /> Trade like a king</span>
+            <span className="nx-eyebrow"><Crown size={14} /> {premium ? "Premium · Deep trend analysis" : "Trade like a king"}</span>
             <h1 className="nx-title">
               Nobita <span>X</span> WinGo Hack
             </h1>
@@ -609,6 +650,20 @@ function SignalsView({
               </div>
               <StrengthRing value={pick?.strength ?? 0} />
             </div>
+            {analysis && (
+              <div className="nx-numbers">
+                <span className="nx-muted"><Sparkles size={13} /> Number signal</span>
+                <div className="nx-numbers-balls">
+                  {analysis.numbers.length === 0 ? (
+                    <span className="nx-muted">Waiting…</span>
+                  ) : (
+                    analysis.numbers.map((n) => (
+                      <span key={n} className={`nx-ball is-lg ${n % 2 === 0 ? "is-red" : "is-green"}${n === 0 || n === 5 ? " has-violet" : ""}`}>{n}</span>
+                    ))
+                  )}
+                </div>
+              </div>
+            )}
             <div className="nx-signal-foot">
               <div>
                 <span className="nx-muted">Time left</span>
@@ -658,6 +713,8 @@ function SignalsView({
           </article>
         </section>
 
+        {analysis && <PremiumPanels analysis={analysis} draws={draws} mode={mode} />}
+
         <section className="nx-card nx-history">
           <div className="nx-card-head">
             <span><History size={15} /> Last 10 signals</span>
@@ -672,17 +729,18 @@ function SignalsView({
                   <th>Period</th>
                   <th>Signal</th>
                   <th>Strength</th>
+                  {premium && <th>Numbers</th>}
                   <th>Result</th>
                   <th>Status</th>
                 </tr>
               </thead>
               <tbody>
                 {recent.map((record) => (
-                  <HistoryRow key={record.issueNumber} record={record} />
+                  <HistoryRow key={record.issueNumber} record={record} premium={premium} />
                 ))}
                 {records.length === 0 && (
                   <tr>
-                    <td colSpan={5} className="nx-empty">History starts now. Your first result shows when this round ends.</td>
+                    <td colSpan={premium ? 6 : 5} className="nx-empty">History starts now. Your first result shows when this round ends.</td>
                   </tr>
                 )}
               </tbody>
@@ -699,7 +757,9 @@ function SignalsView({
   );
 }
 
-function currentStreak(records: SignalRecord[]) {
+type ViewRecord = SignalRecord & { numbers?: number[]; numberHit?: boolean };
+
+function currentStreak(records: ViewRecord[]) {
   const first = records[0];
   if (!first) return { count: 0, won: false };
   let count = 0;
@@ -758,7 +818,7 @@ function Ball({ draw }: { draw: WingoDraw }) {
   );
 }
 
-function HistoryRow({ record }: { record: SignalRecord }) {
+function HistoryRow({ record, premium }: { record: ViewRecord; premium: boolean }) {
   return (
     <tr className="nx-row">
       <td className="nx-mono">
@@ -766,6 +826,13 @@ function HistoryRow({ record }: { record: SignalRecord }) {
       </td>
       <td><span className={`nx-chip ${pickClass(record.pick)}`}>{record.pick}</span></td>
       <td className="nx-mono">{record.strength}%</td>
+      {premium && (
+        <td>
+          <span className={`nx-num-pick${record.numberHit ? " is-hit" : ""}`}>
+            {record.numbers ? record.numbers.join(" · ") : "—"}
+          </span>
+        </td>
+      )}
       <td>
         <span className="nx-result">
           <span className={`nx-mini-ball ${record.resultNumber % 2 === 0 ? "is-red" : "is-green"}`}>
@@ -780,5 +847,146 @@ function HistoryRow({ record }: { record: SignalRecord }) {
         </span>
       </td>
     </tr>
+  );
+}
+
+function RuleDots({ runs, repeat = 2 }: { runs: number[]; repeat?: number }) {
+  const dots: boolean[] = [];
+  let side = true;
+  for (let r = 0; r < repeat; r += 1) {
+    for (const length of runs) {
+      for (let i = 0; i < length; i += 1) dots.push(side);
+      side = !side;
+    }
+  }
+  return (
+    <span className="nx-dots">
+      {dots.slice(0, 16).map((red, i) => (
+        <span key={i} className={red ? "is-red" : "is-green"} />
+      ))}
+    </span>
+  );
+}
+
+function PremiumPanels({ analysis, draws, mode }: { analysis: PremiumAnalysis; draws: WingoDraw[]; mode: SignalMode }) {
+  const { stats, layers, rule } = analysis;
+  const filled = Math.min(stats.total, ARCHIVE_LIMIT);
+  const maxDigit = Math.max(1, ...stats.digits);
+  const pct = (part: number) => (stats.total === 0 ? 0 : Math.round((part / stats.total) * 100));
+  const road = draws.slice(0, 24).reverse();
+  const sideA = mode === "color" ? "Red" : "Big";
+  const sideB = mode === "color" ? "Green" : "Small";
+
+  return (
+    <>
+      <section className="nx-card nx-premium">
+        <div className="nx-card-head">
+          <span><Brain size={15} /> Why this signal</span>
+          <span className="nx-premium-tag"><Crown size={11} /> Premium</span>
+        </div>
+        <ul className="nx-layers">
+          {layers.map((layer) => (
+            <li key={layer.key} className={layer.value ? "" : "is-idle"}>
+              <div>
+                <strong>{layer.label}</strong>
+                <span>{layer.detail}</span>
+              </div>
+              <span className={`nx-chip ${pickClass(layer.value ?? undefined)}`}>{layer.value ?? "—"}</span>
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      <section className="nx-card nx-premium">
+        <div className="nx-card-head">
+          <span><Layers size={15} /> Current trend</span>
+          <span className="nx-muted">{mode === "color" ? "Red / Green" : "Big / Small"} road</span>
+        </div>
+        <div className="nx-road">
+          {road.map((draw) => {
+            const v = resultValue(draw, mode);
+            return (
+              <span key={draw.issueNumber} className={`nx-road-cell ${v === "Red" || v === "Big" ? "is-a" : "is-b"} ${pickClass(v)}`}>
+                {mode === "color" ? draw.number : v === "Big" ? "B" : "S"}
+              </span>
+            );
+          })}
+        </div>
+        {rule ? (
+          <div className="nx-rule-hit">
+            <div>
+              <strong>Rule {rule.rule.id} · {rule.rule.formula}</strong>
+              <span>
+                {rule.matchedRuns} runs match this chart. Trend says{" "}
+                <b>{rule.action === "continue" ? "continue" : "switch"}</b> → {rule.next}
+              </span>
+            </div>
+            <RuleDots runs={rule.rule.runs} />
+          </div>
+        ) : (
+          <p className="nx-muted nx-small">No chart rule fits the latest runs yet. The engine relies on the archive and charts.</p>
+        )}
+        {stats.currentRun && (
+          <p className="nx-muted nx-small">
+            Current run: {stats.currentRun.length}× {stats.currentRun.value}
+            {stats.longestRun ? ` · Longest in archive: ${stats.longestRun.length}× ${stats.longestRun.value}` : ""}
+          </p>
+        )}
+      </section>
+
+      <section className="nx-card nx-premium">
+        <div className="nx-card-head">
+          <span><Database size={15} /> Archive analysis</span>
+          <span className="nx-muted">{filled} / {ARCHIVE_LIMIT} results</span>
+        </div>
+        <div className="nx-rate">
+          <div className="nx-rate-bar"><span style={{ width: `${(filled / ARCHIVE_LIMIT) * 100}%` }} /></div>
+          <strong>{Math.round((filled / ARCHIVE_LIMIT) * 100)}%</strong>
+        </div>
+        {filled < ARCHIVE_LIMIT && (
+          <p className="nx-muted nx-small">The archive fills as new rounds come in and keeps growing while you use the page.</p>
+        )}
+        <div className="nx-split">
+          <div><span>Big</span><strong>{pct(stats.big)}%</strong></div>
+          <div><span>Small</span><strong>{pct(stats.small)}%</strong></div>
+          <div className="is-red"><span>Red</span><strong>{pct(stats.red)}%</strong></div>
+          <div className="is-green"><span>Green</span><strong>{pct(stats.green)}%</strong></div>
+        </div>
+        <div className="nx-digits">
+          {stats.digits.map((count, digit) => (
+            <div key={digit} className="nx-digit">
+              <span className="nx-digit-bar"><span style={{ height: `${(count / maxDigit) * 100}%` }} /></span>
+              <span className={`nx-mini-ball ${digit % 2 === 0 ? "is-red" : "is-green"}`}>{digit}</span>
+              <small>{count}</small>
+            </div>
+          ))}
+        </div>
+        <div className="nx-hotcold">
+          <span><Flame size={13} /> Hot: {stats.hot.join(", ")}</span>
+          <span><BarChart3 size={13} /> Cold: {stats.cold.join(", ")}</span>
+        </div>
+      </section>
+
+      <details className="nx-card nx-premium nx-library">
+        <summary>
+          <span><Layers size={15} /> Trend library</span>
+          <span className="nx-muted">{TREND_RULES.length} trend rules · {PATTERN_LIBRARY.length} number patterns · VIP charts</span>
+        </summary>
+        <ul className="nx-rule-list">
+          {TREND_RULES.map((item) => (
+            <li key={item.id} className={rule?.rule.id === item.id ? "is-active" : ""}>
+              <span className="nx-rule-name">Rule {item.id} · {item.formula}</span>
+              <RuleDots runs={item.runs} />
+            </li>
+          ))}
+        </ul>
+        <div className="nx-pattern-chips">
+          {PATTERN_LIBRARY.map((name) => (
+            <span key={name} className={analysis.patterns.some((p) => p.name.startsWith(name)) ? "is-active" : ""}>{name}</span>
+          ))}
+        </div>
+        <p className="nx-muted nx-small">A = {sideA}, B = {sideB}. Highlighted items match the latest results.</p>
+      </details>
+    </>
   );
 }
