@@ -30,6 +30,28 @@ export type WingoFeedResult = {
   message: string | null;
 };
 
+/**
+ * Results seen by this server, kept per round length (newest first, up to 500). The public feed
+ * only returns the latest 10, so the archive grows as rounds come in.
+ */
+const archives = new Map<WingoGameCode, WingoDraw[]>();
+const ARCHIVE_MAX = 500;
+
+function remember(gameCode: WingoGameCode, draws: WingoDraw[]) {
+  const byIssue = new Map<string, WingoDraw>();
+  for (const draw of [...(archives.get(gameCode) ?? []), ...draws]) byIssue.set(draw.issueNumber, draw);
+  archives.set(
+    gameCode,
+    [...byIssue.values()]
+      .sort((x, y) => (BigInt(y.issueNumber) > BigInt(x.issueNumber) ? 1 : -1))
+      .slice(0, ARCHIVE_MAX),
+  );
+}
+
+export function getArchive(gameCode: WingoGameCode): WingoDraw[] {
+  return archives.get(gameCode) ?? [];
+}
+
 function fallbackColor(number: number): string {
   return number % 2 === 0 ? "red" : "green";
 }
@@ -77,6 +99,7 @@ export async function fetchWingoFeed(gameCode: WingoGameCode): Promise<WingoFeed
       ];
     });
 
+    remember(gameCode, draws);
     const currentRound = parsedRound.success ? parsedRound.data.current : undefined;
     const closeTimeValue = Number(currentRound?.endTime);
 
