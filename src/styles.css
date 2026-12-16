@@ -355,7 +355,7 @@
 .nx-plan { display: flex; flex-direction: column; gap: .7rem; width: 100%; padding: 1rem; border-radius: 16px; text-align: left; color: inherit; font: inherit; border: 1px solid var(--line); background: color-mix(in oklab, black 30%, var(--panel)); }
 .nx-plan.is-basic { cursor: pointer; border-color: color-mix(in oklab, var(--gold) 70%, transparent); box-shadow: 0 0 28px -10px color-mix(in oklab, var(--gold) 70%, transparent); transition: transform .15s ease; }
 .nx-plan.is-basic:active { transform: scale(.98); }
-.nx-plan.is-premium { opacity: .6; filter: saturate(.7); }
+.nx-plan.is-premium { opacity: .88; filter: saturate(.85); border-color: color-mix(in oklab, var(--gold) 35%, transparent); }
 .nx-plan-head { display: flex; align-items: center; gap: .7rem; }
 .nx-plan-icon { width: 40px; height: 40px; flex-shrink: 0; display: grid; place-items: center; border-radius: 12px; color: #1a1408; background: linear-gradient(135deg, #ffe27a, var(--gold) 55%, #c98a00); }
 .nx-plan-name { font-family: "Russo One", sans-serif; font-size: 1.15rem; color: var(--gold); }
@@ -365,6 +365,7 @@
 .nx-plan-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: .35rem; font-size: .85rem; }
 .nx-plan-list li { display: flex; gap: .45rem; align-items: flex-start; }
 .nx-plan-list svg { flex-shrink: 0; margin-top: .15rem; color: var(--gold); }
+.nx-plan-list li.is-req { margin-top: .3rem; padding-top: .55rem; border-top: 1px dashed var(--line); font-weight: 600; opacity: .9; }
 .nx-plan-cta { width: 100%; }
 .nx-plan-soon { display: inline-flex; align-items: center; justify-content: center; gap: .4rem; padding: .75rem; border-radius: 12px; border: 1px dashed var(--line); font-weight: 700; font-size: .85rem; }
 .nx-gate-rule { flex-wrap: nowrap; text-align: left; justify-content: flex-start; }
