@@ -550,9 +550,37 @@ function SignalsView({
     () => (analysis ? analysis.pick : makePick(draws, mode)),
     [analysis, draws, mode],
   );
-  const skip = analysis?.skip ?? false;
+  const liveSkip = analysis?.skip ?? false;
+  const currentIssue = data.currentIssue;
+  // Only fix a round's signal once the result of the round just before it has arrived.
+  // Locking earlier used old results, so the stage bet could differ from the signal shown.
+  const latestIssue = draws[0]?.issueNumber ?? null;
+  const prevIssue = useMemo(() => {
+    if (!currentIssue) return null;
+    try {
+      return (BigInt(currentIssue) - 1n).toString();
+    } catch {
+      return null;
+    }
+  }, [currentIssue]);
+  const roundReady =
+    currentIssue !== null &&
+    latestIssue !== null &&
+    (latestIssue === prevIssue || (remaining !== null && remaining <= 15 && latestIssue !== currentIssue));
+  const [skippedIssue, setSkippedIssue] = useState<string | null>(null);
+  useEffect(() => {
+    if (roundReady && liveSkip && currentIssue && skippedIssue !== currentIssue) setSkippedIssue(currentIssue);
+  }, [roundReady, liveSkip, currentIssue, skippedIssue]);
+  const roundSkipped = currentIssue !== null && skippedIssue === currentIssue;
   // Skipped rounds are not signals, so they never count as a win or a loss.
-  const shown = useSessionSignals(period.code, mode, data.currentIssue, skip ? null : pick, analysis?.numbers, analysis?.agree);
+  const shown = useSessionSignals(
+    period.code,
+    mode,
+    currentIssue,
+    roundReady && !liveSkip && !roundSkipped ? pick : null,
+    analysis?.numbers,
+    analysis?.agree,
+  );
   const records = useMemo<ViewRecord[]>(() => {
     const byIssue = new Map(draws.map((draw) => [draw.issueNumber, draw]));
     return shown
@@ -589,12 +617,16 @@ function SignalsView({
   const running = stagePlan?.status === "running";
   const planHere = running && stagePlan.periodKey === period.key;
   const following = planHere && stagePlan.mode === mode;
-  const currentIssue = data.currentIssue;
   const lockedNow = currentIssue ? shown.find((signal) => signal.issueNumber === currentIssue) : undefined;
+  // Everything on screen for this round comes from the one fixed signal, so the pick,
+  // strength and stage bet always match and don't flicker when new data loads.
+  const skip = !lockedNow && roundSkipped;
+  const shownPick = lockedNow ? { value: lockedNow.pick, strength: lockedNow.strength } : null;
+  const shownNumbers = lockedNow?.numbers ?? [];
   const roundAgree = lockedNow?.agree ?? analysis?.agree ?? 0;
   // Premium players following a plan skip signals below 50% (1 of 5 checks).
   // 50/50 signals (2 of 5) are still shown and bet on, with a warning.
-  const weakForPlan = following && premium && !skip && pick !== null && roundAgree < 2;
+  const weakForPlan = following && premium && !skip && lockedNow !== undefined && roundAgree < 2;
   const hideSignal = weakForPlan;
 
   useEffect(() => {
@@ -746,38 +778,38 @@ function SignalsView({
               {skip || hideSignal ? (
                 <div className="nx-pick is-skip">SKIP</div>
               ) : (
-                <div className={`nx-pick ${pickClass(pick?.value)}`}>
-                  {pick?.value ?? "Waiting…"}
+                <div className={`nx-pick ${pickClass(shownPick?.value)}`}>
+                  {shownPick?.value ?? "Waiting…"}
                 </div>
               )}
-              <StrengthRing value={skip || hideSignal ? 0 : (pick?.strength ?? 0)} />
+              <StrengthRing value={skip || hideSignal ? 0 : (shownPick?.strength ?? 0)} />
             </div>
             {hideSignal && (
               <p className="nx-confirm is-skip">
                 Skip this round — the win chance is below 50% ({roundAgree} of 5 checks). Your stages plan skips these rounds, so the stage stays the same.
               </p>
             )}
-            {analysis && !hideSignal && (
-              <p className={`nx-confirm${skip ? " is-skip" : analysis.risky ? " is-risk" : analysis.agree === 2 ? " is-warn" : ""}`}>
+            {analysis && !hideSignal && (skip || lockedNow) && (
+              <p className={`nx-confirm${skip ? " is-skip" : roundAgree === 1 ? " is-risk" : roundAgree === 2 ? " is-warn" : ""}`}>
                 {skip
-                  ? `Skip this round — ${analysis.skipReason?.toLowerCase()}. Wait for the next signal.`
-: analysis.agree === 2
+                  ? `Skip this round — ${(analysis.skipReason ?? "none of the checks point a clear way").toLowerCase()}. Wait for the next signal.`
+: roundAgree === 2
                     ? following && premium
                       ? "⚠ 50/50 — only 2 of 5 checks agree, so win and loss chances are about equal. Your stages plan still bets this round — take care."
                       : "⚠ 50/50 — only 2 of 5 checks agree, so win and loss chances are about equal. Bet small or skip this round."
-                    : analysis.risky
+                    : roundAgree === 1
                     ? "⚠ High risk — only 1 of 5 checks backs this signal and loss chances are high. Take the risk with a small bet, or skip this round."
-                    : `${analysis.agree} of 5 checks agree${analysis.agree >= 4 ? " — strong signal" : analysis.agree === 3 ? " — medium signal" : " — weak signal, bet small"}.`}
+                    : `${roundAgree} of 5 checks agree${roundAgree >= 4 ? " — strong signal" : roundAgree === 3 ? " — medium signal" : " — weak signal, bet small"}.`}
               </p>
             )}
             {analysis && (
               <div className="nx-numbers">
                 <span className="nx-muted"><Sparkles size={13} /> Shared number signal</span>
                 <div className="nx-numbers-balls">
-                  {analysis.numbers.length === 0 || hideSignal ? (
-                    <span className="nx-muted">{draws.length < 3 ? "Waiting for results…" : skip || hideSignal ? "Skipped" : "No clear shared pick"}</span>
+                  {shownNumbers.length === 0 || hideSignal ? (
+                    <span className="nx-muted">{draws.length < 3 || (!lockedNow && !skip) ? "Waiting for results…" : skip || hideSignal ? "Skipped" : "No clear shared pick"}</span>
                   ) : (
-                    analysis.numbers.map((n) => (
+                    shownNumbers.map((n) => (
                       <span key={n} className={`nx-ball is-lg ${n % 2 === 0 ? "is-red" : "is-green"}${n === 0 || n === 5 ? " has-violet" : ""}`}>{n}</span>
                     ))
                   )}
