@@ -529,7 +529,9 @@ function SignalsView({
     () => (analysis ? analysis.pick : makePick(draws, mode)),
     [analysis, draws, mode],
   );
-  const shown = useSessionSignals(period.code, mode, data.currentIssue, pick, analysis?.numbers);
+  const skip = analysis?.skip ?? false;
+  // Skipped rounds are not signals, so they never count as a win or a loss.
+  const shown = useSessionSignals(period.code, mode, data.currentIssue, skip ? null : pick, analysis?.numbers);
   const records = useMemo<ViewRecord[]>(() => {
     const byIssue = new Map(draws.map((draw) => [draw.issueNumber, draw]));
     return shown
@@ -645,17 +647,30 @@ function SignalsView({
               <span className="nx-period">#{data.currentIssue ?? "—"}</span>
             </div>
             <div className="nx-signal-body">
-              <div className={`nx-pick ${pickClass(pick?.value)}`}>
-                {pick?.value ?? "Waiting…"}
-              </div>
-              <StrengthRing value={pick?.strength ?? 0} />
+              {skip ? (
+                <div className="nx-pick is-skip">SKIP</div>
+              ) : (
+                <div className={`nx-pick ${pickClass(pick?.value)}`}>
+                  {pick?.value ?? "Waiting…"}
+                </div>
+              )}
+              <StrengthRing value={skip ? 0 : (pick?.strength ?? 0)} />
             </div>
+            {analysis && (
+              <p className={`nx-confirm${skip ? " is-skip" : analysis.risky ? " is-risk" : ""}`}>
+                {skip
+                  ? `Skip this round — ${analysis.skipReason?.toLowerCase()}. Wait for the next signal.`
+                  : analysis.risky
+                    ? "⚠ High risk — only 1 of 5 checks backs this signal and loss chances are high. Take the risk with a small bet, or skip this round."
+                    : `${analysis.agree} of 5 checks agree${analysis.agree >= 4 ? " — strong signal" : analysis.agree === 3 ? " — medium signal" : " — weak signal, bet small"}.`}
+              </p>
+            )}
             {analysis && (
               <div className="nx-numbers">
                 <span className="nx-muted"><Sparkles size={13} /> Number signal</span>
                 <div className="nx-numbers-balls">
                   {analysis.numbers.length === 0 ? (
-                    <span className="nx-muted">Waiting…</span>
+                    <span className="nx-muted">{skip ? "Skipped" : "Waiting…"}</span>
                   ) : (
                     analysis.numbers.map((n) => (
                       <span key={n} className={`nx-ball is-lg ${n % 2 === 0 ? "is-red" : "is-green"}${n === 0 || n === 5 ? " has-violet" : ""}`}>{n}</span>
@@ -802,7 +817,7 @@ function StrengthRing({ value }: { value: number }) {
       </svg>
       <div className="nx-ring-label">
         <strong>{value ? `${value}%` : "—"}</strong>
-        <span>Strength</span>
+        <span>Agreement</span>
       </div>
     </div>
   );
