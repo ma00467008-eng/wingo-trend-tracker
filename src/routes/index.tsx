@@ -1,6 +1,6 @@
 import { queryOptions, useQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
-import { Crown, ExternalLink, Flame, History, Info, KeyRound, Loader2, LogOut, RefreshCw, ShieldCheck, Target, Trophy, UserPlus, Wallet, X, Zap } from "lucide-react";
+import { ArrowLeft, Check, Crown, ExternalLink, Lock, Flame, History, Info, KeyRound, Loader2, LogOut, RefreshCw, ShieldCheck, Target, Trophy, UserPlus, Wallet, X, Zap } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { z } from "zod";
 
@@ -145,6 +145,7 @@ function accessNotice(status: AccessStatus | "invalid" | null, uid?: string): Ga
 function AccessGate() {
   const [uid, setUid] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
+  const [plan, setPlan] = useState<"basic" | null>(null);
   const [notice, setNotice] = useState<GateNotice | null>(null);
 
   useEffect(() => {
@@ -154,9 +155,14 @@ function AccessGate() {
 
   if (!ready) return <main className="nx-shell" />;
   if (!uid) {
+    if (!plan && !notice) return <PlanScreen onBasic={() => setPlan("basic")} />;
     return (
       <AccessScreen
         notice={notice}
+        onBack={() => {
+          setNotice(null);
+          setPlan(null);
+        }}
         onGranted={(value) => {
           localStorage.setItem(UID_KEY, value);
           setNotice(null);
@@ -171,9 +177,61 @@ function AccessGate() {
       onLocked={(next) => {
         localStorage.removeItem(UID_KEY);
         setNotice(next);
+        setPlan(next ? "basic" : null);
         setUid(null);
       }}
     />
+  );
+}
+
+function PlanScreen({ onBasic }: { onBasic: () => void }) {
+  return (
+    <main className="nx-shell">
+      <div className="nx-wrap nx-gate-wrap">
+        <div className="nx-card nx-gate nx-plans">
+          <img src="/nobita-avatar.jpg" alt="Nobita logo" className="nx-gate-avatar" />
+          <h1 className="nx-title">
+            Nobita <span>X</span> WinGo Hack
+          </h1>
+          <p className="nx-lead">Choose your plan to get started.</p>
+
+          <button type="button" className="nx-plan is-basic" onClick={onBasic}>
+            <div className="nx-plan-head">
+              <span className="nx-plan-icon"><Zap size={20} /></span>
+              <div>
+                <div className="nx-plan-name">Basic</div>
+                <div className="nx-plan-price">Rs 300 deposit today</div>
+              </div>
+              <span className="nx-plan-badge is-live">Available</span>
+            </div>
+            <ul className="nx-plan-list">
+              <li><Check size={14} /> Live Color and Big/Small signals</li>
+              <li><Check size={14} /> Win history and win rate</li>
+              <li><Check size={14} /> Needs Rs 300 deposited on WinZo VIP today</li>
+            </ul>
+            <span className="nx-gate-btn nx-plan-cta"><Zap size={16} /> Choose Basic</span>
+          </button>
+
+          <div className="nx-plan is-premium" aria-disabled="true">
+            <div className="nx-plan-head">
+              <span className="nx-plan-icon"><Crown size={20} /></span>
+              <div>
+                <div className="nx-plan-name">Premium</div>
+                <div className="nx-plan-price">Rs 5,000 deposit</div>
+              </div>
+              <span className="nx-plan-badge">Coming soon</span>
+            </div>
+            <ul className="nx-plan-list">
+              <li><Check size={14} /> Everything in Basic</li>
+              <li><Check size={14} /> Needs Rs 5,000 deposited on WinZo VIP</li>
+            </ul>
+            <span className="nx-plan-soon"><Lock size={14} /> Coming soon</span>
+          </div>
+
+          <p className="nx-gate-foot">Access resets every day at midnight (Pakistan time).</p>
+        </div>
+      </div>
+    </main>
   );
 }
 
@@ -248,7 +306,15 @@ function AccessPopup({
   );
 }
 
-function AccessScreen({ notice, onGranted }: { notice: GateNotice | null; onGranted: (uid: string) => void }) {
+function AccessScreen({
+  notice,
+  onBack,
+  onGranted,
+}: {
+  notice: GateNotice | null;
+  onBack: () => void;
+  onGranted: (uid: string) => void;
+}) {
   const [value, setValue] = useState(notice?.kind === "popup" ? (notice.uid ?? "") : "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(notice?.kind === "inline" ? notice.text : null);
@@ -286,6 +352,10 @@ function AccessScreen({ notice, onGranted }: { notice: GateNotice | null; onGran
     <main className="nx-shell">
       <div className="nx-wrap nx-gate-wrap">
         <form className="nx-card nx-gate" onSubmit={submit}>
+          <button type="button" className="nx-gate-back" onClick={onBack}>
+            <ArrowLeft size={14} /> Plans
+          </button>
+          <span className="nx-plan-tag"><Zap size={12} /> Basic plan</span>
           <img src="/nobita-avatar.jpg" alt="Nobita logo" className="nx-gate-avatar" />
           <h1 className="nx-title">
             Nobita <span>X</span> WinGo Hack
