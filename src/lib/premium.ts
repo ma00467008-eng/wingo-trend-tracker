@@ -9,20 +9,21 @@ export const ARCHIVE_LIMIT = 500;
 /* Trend library: the 25 colour / Big-Small rules, stored as run lengths */
 /* ------------------------------------------------------------------ */
 
-export type TrendRule = { id: number; formula: string; runs: number[] };
+/** `chart` is the name the same trend has on the other trend / method charts. */
+export type TrendRule = { id: number; formula: string; chart?: string; runs: number[] };
 
 export const TREND_RULES: TrendRule[] = [
-  { id: 1, formula: "AB AB AB", runs: [1, 1] },
-  { id: 2, formula: "AABB AABB", runs: [2, 2] },
-  { id: 3, formula: "AAABBB AAABBB", runs: [3, 3] },
-  { id: 4, formula: "AAAABBBB AAAABBBB", runs: [4, 4] },
-  { id: 5, formula: "AAB AAB AAB", runs: [2, 1] },
-  { id: 6, formula: "AAAAAAAA BBBBBBBB (dragon)", runs: [8, 8] },
-  { id: 7, formula: "ABB ABB ABB", runs: [1, 2] },
-  { id: 8, formula: "AAAB AAAB AAAB", runs: [3, 1] },
-  { id: 9, formula: "AAABB AAABB", runs: [3, 2] },
+  { id: 1, formula: "AB AB AB", chart: "Single trend · Method 1 (1A1B)", runs: [1, 1] },
+  { id: 2, formula: "AABB AABB", chart: "Double trend · Method 2 (2A2B)", runs: [2, 2] },
+  { id: 3, formula: "AAABBB AAABBB", chart: "Triple trend · Method 3 (3A3B)", runs: [3, 3] },
+  { id: 4, formula: "AAAABBBB AAAABBBB", chart: "Quadra trend · Method 4 (4A4B)", runs: [4, 4] },
+  { id: 5, formula: "AAB AAB AAB", chart: "Two in one trend", runs: [2, 1] },
+  { id: 6, formula: "AAAAAAAA BBBBBBBB (dragon)", chart: "Long trend · Method 11", runs: [8, 8] },
+  { id: 7, formula: "ABB ABB ABB", chart: "Method 8 (1A2B)", runs: [1, 2] },
+  { id: 8, formula: "AAAB AAAB AAAB", chart: "Three in one trend", runs: [3, 1] },
+  { id: 9, formula: "AAABB AAABB", chart: "Three in two trend · Method 10 (3A2B)", runs: [3, 2] },
   { id: 10, formula: "AAAA BB A BB AAAA", runs: [4, 2, 1, 2] },
-  { id: 11, formula: "ABBB ABBB ABBB", runs: [1, 3] },
+  { id: 11, formula: "ABBB ABBB ABBB", chart: "Method 9 (1A3B)", runs: [1, 3] },
   { id: 12, formula: "AB ABB ABBB", runs: [1, 1, 1, 2, 1, 3] },
   { id: 13, formula: "AABB AAABBB AAAABBBB", runs: [2, 2, 3, 3, 4, 4] },
   { id: 14, formula: "A BB AAA BBBB", runs: [1, 2, 3, 4] },
@@ -31,12 +32,12 @@ export const TREND_RULES: TrendRule[] = [
   { id: 17, formula: "AA BBB A BBB AA", runs: [2, 3, 1, 3] },
   { id: 18, formula: "A BB AAAA BBBBBBBB", runs: [1, 2, 4, 8] },
   { id: 19, formula: "ABBB ABBB", runs: [1, 3] },
-  { id: 20, formula: "AABBB AABBB", runs: [2, 3] },
+  { id: 20, formula: "AABBB AABBB", chart: "2A3B", runs: [2, 3] },
   { id: 21, formula: "AB AAB AAAB", runs: [1, 1, 2, 1, 3, 1] },
   { id: 22, formula: "AAB AABB AABBB", runs: [2, 1, 2, 2, 2, 3] },
-  { id: 23, formula: "AAAAB AAAAB", runs: [4, 1] },
-  { id: 24, formula: "AAAABB AAAABB", runs: [4, 2] },
-  { id: 25, formula: "AAAABBB AAAABBB", runs: [4, 3] },
+  { id: 23, formula: "AAAAB AAAAB", chart: "Four in one trend · Method 5 (4A1B)", runs: [4, 1] },
+  { id: 24, formula: "AAAABB AAAABB", chart: "Four in two trend · Method 6 (4A2B)", runs: [4, 2] },
+  { id: 25, formula: "AAAABBB AAAABBB", chart: "Method 7 (4A3B)", runs: [4, 3] },
 ];
 
 /* ------------------------------------------------------------------ */
@@ -79,6 +80,43 @@ addVotes(SIZE_CHART, "Small", [
 ]);
 addVotes(COLOR_CHART, "Green", ["11", "22", "33", "44", "77"]);
 addVotes(COLOR_CHART, "Red", ["55", "66", "88", "99", "00"]);
+
+/* ------------------------------------------------------------------ */
+/* A–Z sequence charts: 6 results per block, read from row 1 (oldest)   */
+/* to row 6 (the blue top row, the result that comes next).             */
+/* Written here top row first, as on the chart. Letters are left out.   */
+/* ------------------------------------------------------------------ */
+
+/** Number blocks (sizes and colours come from the numbers). */
+export const SEQUENCE_CHARTS: number[][] = [
+  [1, 9, 1, 4, 6, 0], [8, 2, 3, 1, 6, 2], [8, 0, 2, 3, 1, 4], [0, 2, 8, 5, 6, 3],
+  [2, 0, 2, 2, 1, 4], [8, 6, 7, 8, 6, 8], [1, 3, 6, 0, 2, 0], [4, 5, 7, 1, 4, 0],
+  [6, 8, 7, 0, 7, 7], [0, 2, 7, 7, 8, 0], [4, 9, 1, 4, 6, 6], [0, 8, 0, 8, 9, 0],
+  [7, 1, 7, 2, 2, 0], [1, 9, 3, 0, 2, 6], [2, 7, 2, 7, 8, 7],
+];
+/** Big/Small-only blocks (no numbers printed). B = Big, S = Small. */
+export const SIZE_SEQUENCE_CHARTS: string[] = ["BBBBBS", "BSSSSS", "BSSBBB", "SSBSSS"];
+
+export type SequenceMatch = { block: number; matched: number; exact: boolean; next: string };
+
+/** Blocks whose rows 1–5 match the newest results (at least 4 in a row). */
+export function matchSequenceCharts(numbersNewestFirst: number[], mode: SignalMode): SequenceMatch[] {
+  const label = (n: number) => (mode === "color" ? (n % 2 === 0 ? "Red" : "Green") : n >= 5 ? "Big" : "Small");
+  const recent = numbersNewestFirst.slice(0, 5).map(label);
+  if (recent.length < 4) return [];
+  const blocks: { values: string[]; digits: number[] | null }[] = SEQUENCE_CHARTS.map((b) => ({ values: b.map(label), digits: b }));
+  if (mode === "size") for (const b of SIZE_SEQUENCE_CHARTS) blocks.push({ values: [...b].map((c) => (c === "B" ? "Big" : "Small")), digits: null });
+  const out: SequenceMatch[] = [];
+  blocks.forEach((block, index) => {
+    // block.values[0] is row 6 (next), [1] is row 5 (newest of the pattern) ... [5] is row 1
+    let matched = 0;
+    while (matched < recent.length && block.values[matched + 1] === recent[matched]) matched += 1;
+    if (matched < 4) return;
+    const exact = !!block.digits && numbersNewestFirst.slice(0, 3).every((n, i) => block.digits![i + 1] === n);
+    out.push({ block: index + 1, matched, exact, next: block.values[0]! });
+  });
+  return out;
+}
 
 const TRIPLE_SIZE: Record<string, string> = { "111": "Big", "555": "Small", "888": "Big" };
 
@@ -294,7 +332,7 @@ function analysePremiumMode(allDraws: WingoDraw[], mode: SignalMode): ModePremiu
     key: "rule",
     label: "Trend rule match",
     detail: rule
-      ? `Rule ${rule.rule.id} · ${rule.rule.formula} — ${rule.matchedRuns} runs match, trend says ${rule.action}`
+      ? `Rule ${rule.rule.id} · ${rule.rule.formula}${rule.rule.chart ? ` (${rule.rule.chart})` : ""} — ${rule.matchedRuns} runs match, trend says ${rule.action}`
       : "No chart rule fits the current runs yet",
     value: rule?.next ?? null,
     weight: rule ? Math.min(3.5, 1 + rule.matchedRuns * 0.5) : 0,
@@ -329,14 +367,30 @@ function analysePremiumMode(allDraws: WingoDraw[], mode: SignalMode): ModePremiu
     } else {
       chartVotes = { ...(COLOR_CHART.get(pair) ?? {}) };
     }
+    const pairEntries = Object.entries(chartVotes).sort((x, y) => y[1] - x[1]);
+    const pairValue = pairEntries[0] && (!pairEntries[1] || pairEntries[0][1] > pairEntries[1][1]) ? pairEntries[0][0] : null;
+    // A–Z sequence charts join the same check, so Premium still has 5 checks.
+    const sequences = matchSequenceCharts(numbers, mode);
+    for (const m of sequences) chartVotes[m.next] = (chartVotes[m.next] ?? 0) + (m.matched >= 5 ? 2 : 1) + (m.exact ? 1 : 0);
     const entries = Object.entries(chartVotes).sort((x, y) => y[1] - x[1]);
     if (entries[0] && (!entries[1] || entries[0][1] > entries[1][1])) chartValue = entries[0][0];
+    const parts: string[] = [];
+    if (pairValue) parts.push(`Numbers ${pair.split("").join(" → ")} point to ${pairValue}`);
+    if (sequences.length > 0) {
+      const seqLead = sequences.filter((m) => m.next === chartValue).length;
+      parts.push(`A–Z chart: ${sequences.length} block${sequences.length > 1 ? "s" : ""} match the last results${chartValue ? `, ${seqLead} say ${chartValue}` : ""}`);
+    }
+    const backers = (pairValue && pairValue === chartValue ? 1 : 0) + (sequences.some((m) => m.next === chartValue) ? 1 : 0);
     vote({
       key: "chart",
       label: "VIP chart",
-      detail: chartValue ? `Numbers ${pair.split("").join(" → ")} point to ${chartValue}` : `No chart entry for ${pair.split("").join(" → ")}`,
+      detail: chartValue
+        ? parts.join(" · ")
+        : parts.length > 0
+          ? `${parts.join(" · ")} — charts disagree`
+          : `No chart entry for ${pair.split("").join(" → ")}`,
       value: chartValue,
-      weight: chartValue ? 1.5 : 0,
+      weight: chartValue ? (backers >= 2 ? 2 : 1.5) : 0,
     });
   }
 
