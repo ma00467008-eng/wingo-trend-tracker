@@ -201,6 +201,69 @@ export function matchPastTrend(values: string[], domain: string[]): HistoryMatch
   return null;
 }
 
+export type DeepHistory = {
+  /** Trend lengths (3–10) found earlier in the archive. */
+  lengths: number;
+  /** Times any of those trends was seen. */
+  seen: number;
+  /** Exact number sequences (2–4 long) found earlier. */
+  numberSeen: number;
+  score: Record<string, number>;
+};
+
+/**
+ * Deep history scan: checks every trend length from 3 to 10 (longer ones count more)
+ * and the last 2–4 exact numbers, and adds up what came next each time.
+ */
+export function deepHistoryScan(values: string[], numbers: number[], domain: string[], mode: SignalMode): DeepHistory {
+  const score: Record<string, number> = Object.fromEntries(domain.map((d) => [d, 0]));
+  let lengths = 0;
+  let seen = 0;
+  for (let k = 3; k <= Math.min(10, values.length - 2); k += 1) {
+    const pattern = values.slice(0, k).join("|");
+    let hits = 0;
+    for (let i = 1; i + k <= values.length; i += 1) {
+      if (values.slice(i, i + k).join("|") === pattern) {
+        score[values[i - 1]!] = (score[values[i - 1]!] ?? 0) + k / 3;
+        hits += 1;
+      }
+    }
+    if (hits >= 2) lengths += 1;
+    seen += hits;
+  }
+  const label = (n: number) => (mode === "color" ? (n % 2 === 0 ? "Red" : "Green") : n >= 5 ? "Big" : "Small");
+  let numberSeen = 0;
+  for (let k = 2; k <= Math.min(4, numbers.length - 2); k += 1) {
+    const pattern = numbers.slice(0, k).join("");
+    for (let i = 1; i + k <= numbers.length; i += 1) {
+      if (numbers.slice(i, i + k).join("") === pattern) {
+        const v = label(numbers[i - 1]!);
+        score[v] = (score[v] ?? 0) + k;
+        numberSeen += 1;
+      }
+    }
+  }
+  return { lengths, seen, numberSeen, score };
+}
+
+export type StreakScan = { length: number; value: string; seen: number; continued: number };
+
+/** How often a run of the current length went on, across the whole archive. */
+export function streakScan(values: string[]): StreakScan | null {
+  const runs = runsOf(values);
+  const current = runs[runs.length - 1];
+  if (!current || runs.length < 3) return null;
+  let seen = 0;
+  let continued = 0;
+  for (const run of runs.slice(0, -1)) {
+    if (run.length >= current.length) {
+      seen += 1;
+      if (run.length > current.length) continued += 1;
+    }
+  }
+  return seen >= 4 ? { length: current.length, value: current.value, seen, continued } : null;
+}
+
 export type NumberPattern = { name: string; numbers: number[] };
 
 /** Number patterns from the colour-trading pattern chart, checked on the newest numbers. */
@@ -338,21 +401,31 @@ function analysePremiumMode(allDraws: WingoDraw[], mode: SignalMode): ModePremiu
     weight: rule ? Math.min(3.5, 1 + rule.matchedRuns * 0.5) : 0,
   });
 
-  // 2. Same trend found earlier in the archive
+  // 2. Deep history scan: the exact trend, every trend length 3–10 and exact number sequences
   const history = matchPastTrend(values, domain);
-  let historyLeader: string | null = null;
+  const deep = deepHistoryScan(values, numbers, domain, mode);
   if (history) {
     const [a, b] = domain.map((d) => history.counts[d] ?? 0) as [number, number];
-    historyLeader = a === b ? null : a > b ? domain[0]! : domain[1]!;
+    deep.score[domain[0]!] = (deep.score[domain[0]!] ?? 0) + a * 2;
+    deep.score[domain[1]!] = (deep.score[domain[1]!] ?? 0) + b * 2;
+  }
+  {
+    const [a, b] = domain.map((d) => deep.score[d] ?? 0) as [number, number];
+    const total = a + b;
+    const historyLeader = total === 0 || a === b ? null : a > b ? domain[0]! : domain[1]!;
+    const margin = total === 0 ? 0 : Math.abs(a - b) / total;
+    const found = deep.seen + deep.numberSeen;
     vote({
       key: "history",
-      label: "Past trend match",
-      detail: `Last ${history.length} results seen ${history.seen}× in ${draws.length} past rounds → ${domain[0]} ${a} · ${domain[1]} ${b}`,
-      value: historyLeader,
-      weight: historyLeader ? 3 * (Math.abs(a - b) / history.seen) + 0.5 : 0,
+      label: "Deep history scan",
+      detail:
+        found === 0
+          ? `Scanned ${draws.length} past rounds — this trend hasn't appeared yet`
+          : `Scanned ${draws.length} past rounds: ${deep.lengths} trend lengths seen ${deep.seen}×, number sequences seen ${deep.numberSeen}×` +
+            (historyLeader ? ` → leans ${historyLeader} (${Math.round(50 + margin * 50)}%)` : " → even"),
+      value: historyLeader && margin >= 0.08 ? historyLeader : null,
+      weight: historyLeader && margin >= 0.08 ? Math.min(3.5, 0.5 + margin * 4) : 0,
     });
-  } else {
-    vote({ key: "history", label: "Past trend match", detail: "This exact trend hasn't appeared in the archive yet", value: null, weight: 0 });
   }
 
   // 3. VIP number charts (last two / three numbers)
@@ -394,14 +467,36 @@ function analysePremiumMode(allDraws: WingoDraw[], mode: SignalMode): ModePremiu
     });
   }
 
-  // 4. Recent trend (the Basic engine)
+  // 4. Recent trend scan: last 10 / 20 / 50 / 100 rounds, the Basic engine and the streak scan
   const recent = makePick(draws, mode, 3);
+  const recentScore: Record<string, number> = Object.fromEntries(domain.map((d) => [d, 0]));
+  const windows: string[] = [];
+  for (const size of [10, 20, 50, 100]) {
+    const slice = values.slice(0, size);
+    if (slice.length < size) continue;
+    const c0 = slice.filter((v) => v === domain[0]).length;
+    const c1 = slice.length - c0;
+    if (c0 !== c1) { const k = c0 > c1 ? domain[0]! : domain[1]!; recentScore[k] = (recentScore[k] ?? 0) + 1; }
+    windows.push(`${size}: ${c0 > c1 ? domain[0] : c1 > c0 ? domain[1] : "even"}`);
+  }
+  if (recent) recentScore[recent.value] = (recentScore[recent.value] ?? 0) + 1.5;
+  const streak = streakScan(values);
+  let streakText = "";
+  if (streak) {
+    const goesOn = streak.continued / streak.seen;
+    const other = domain.find((d) => d !== streak.value)!;
+    const pickStreak = goesOn >= 0.5 ? streak.value : other;
+    recentScore[pickStreak] = (recentScore[pickStreak] ?? 0) + 1.5 * Math.abs(goesOn - 0.5) * 4;
+    streakText = ` · ${streak.value} ×${streak.length} went on ${streak.continued}/${streak.seen} times`;
+  }
+  const [r0, r1] = domain.map((d) => recentScore[d] ?? 0) as [number, number];
+  const recentValue = r0 === r1 ? null : r0 > r1 ? domain[0]! : domain[1]!;
   vote({
     key: "recent",
-    label: "Recent trend",
-    detail: recent ? `Last 20 rounds lean ${recent.value}` : "Waiting for more rounds",
-    value: recent?.value ?? null,
-    weight: recent ? 1 : 0,
+    label: "Recent trend scan",
+    detail: windows.length > 0 || recent ? `Windows ${windows.join(", ") || "—"}${streakText}${recentValue ? ` → ${recentValue}` : " → even"}` : "Waiting for more rounds",
+    value: recentValue,
+    weight: recentValue ? 1 : 0,
   });
 
   // 5. Number patterns
