@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { analysePremium, detectNumberPatterns, matchSequenceCharts, matchTrendRule, TREND_RULES } from "@/lib/premium";
+import { analysePremium, deepHistoryScan, streakScan, detectNumberPatterns, matchSequenceCharts, matchTrendRule, TREND_RULES } from "@/lib/premium";
 import type { WingoDraw } from "@/lib/wingo";
 
 const fromNumbers = (newestFirst: number[]): WingoDraw[] =>
@@ -55,5 +55,21 @@ describe("premium engine", () => {
   it("labels trend rules with their chart names", () => {
     expect(TREND_RULES.find((r) => r.id === 1)?.chart).toContain("Single trend");
     expect(TREND_RULES.find((r) => r.id === 23)?.chart).toContain("4A1B");
+  });
+  it("deep history scan adds up what came after the same trend", () => {
+    // newest first: B S B S B S ... always alternates, so after "B" (newest) comes S
+    const values = Array.from({ length: 40 }, (_, i) => (i % 2 === 0 ? "Big" : "Small"));
+    const numbers = values.map((v) => (v === "Big" ? 7 : 2));
+    const d = deepHistoryScan(values, numbers, ["Big", "Small"], "size");
+    expect(d.seen).toBeGreaterThan(0);
+    expect(d.score.Small!).toBeGreaterThan(d.score.Big!);
+  });
+  it("streak scan counts how often a run went on", () => {
+    // oldest->newest runs: BB S BB S BBB S BB  -> current Big x2, earlier runs of 2+: 2,2,3 + ... 
+    const oldestFirst = ["Big","Big","Small","Big","Big","Small","Big","Big","Big","Small","Big","Big","Small","Small","Big","Big"];
+    const s = streakScan([...oldestFirst].reverse());
+    expect(s?.length).toBe(2);
+    expect(s?.seen).toBe(5);
+    expect(s?.continued).toBe(1);
   });
 });
